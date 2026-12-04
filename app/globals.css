@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+/* Clean market-data style: white surfaces, hairline borders, green actions, red losses. */
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --border: #e5e7eb;
+  --fg: #0f172a;
+  --muted: #64748b;
+  --brand: #4bcc00;
+  --brand-hover: #45bd00;
+  --brand-edge: #339900;
+  --up: #00a83e;
+  --up-soft: #e8f8ee;
+  --down: #e5484d;
+  --down-soft: #fdecec;
+  --peak: #ba7517;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1217;
+    --surface: #131a21;
+    --surface-2: #19222b;
+    --border: #253039;
+    --fg: #e6edf3;
+    --muted: #8b98a5;
+    --up: #3fd47a;
+    --up-soft: rgba(63, 212, 122, 0.12);
+    --down: #ff6b6b;
+    --down-soft: rgba(255, 107, 107, 0.12);
+    --peak: #e0a640;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-up: var(--up);
+  --color-up-soft: var(--up-soft);
+  --color-down: var(--down);
+  --color-down-soft: var(--down-soft);
+  --color-peak: var(--peak);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}

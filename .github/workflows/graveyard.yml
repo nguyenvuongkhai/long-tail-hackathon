@@ -1,0 +1,61 @@
+# Fills the graveyard: every 6 hours, autopsies graduated pump.fun tokens that just turned 7 days old
+# (and re-checks survivors at 30 days), then commits data/graveyard.json. Each commit redeploys Vercel.
+#
+# Setup: repo Settings → Secrets and variables → Actions → New repository secret:
+#   COINGECKO_API_KEY  (required)
+#   COINGECKO_PLAN     (optional, "pro" by default)
+name: Graveyard
+
+on:
+  schedule:
+    - cron: "17 */6 * * *" # every 6 hours, at :17 to avoid the top-of-hour rush
+  workflow_dispatch:
+    inputs:
+      backfill_days:
+        description: "Backfill this many days of launches (0 = normal run)"
+        default: "0"
+      per_slot:
+        description: "Tokens per 6-hour slot"
+        default: "40"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: graveyard
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Autopsy new graves
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          COINGECKO_PLAN: ${{ secrets.COINGECKO_PLAN || 'pro' }}
+        run: >
+          npx tsx scripts/graveyard.ts
+          --backfill-days ${{ github.event.inputs.backfill_days || '0' }}
+          --per-slot ${{ github.event.inputs.per_slot || '40' }}
+
+      - name: Commit results
+        run: |
+          if git diff --quiet -- data/graveyard.json; then
+            echo "No changes"
+            exit 0
+          fi
+          git config user.name "graveyard-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/graveyard.json
+          git commit -m "Graveyard update $(date -u +'%Y-%m-%d %H:%M UTC')"
+          git push

@@ -1,0 +1,112 @@
+# Rug Autopsy
+
+**How did this Solana token die?** Paste a token address and Rug Autopsy reads its whole life from CoinGecko — price
+history, liquidity, holders, mint and freeze authority — and names the cause of death: likely rug pull, insider dump,
+sudden collapse, slow bleed or abandoned. Every number in the verdict is shown with the data source behind it.
+
+Built for the [Long Tail hackathon](https://superteam.fun/earn/hackathon/long-tail) (Analytics, Data & Media track).
+All work was built from 1 Dec 2026 onwards.
+
+<!-- TODO: 2–4 screenshots or GIFs (home, an autopsy page, the Blink) -->
+
+## Setup
+
+Requirements: Node.js 20+.
+
+```bash
+npm install
+cp .env.example .env.local   # then add your CoinGecko API key
+npm run dev                  # http://localhost:3000
+```
+
+| Variable | What it is |
+| --- | --- |
+| `COINGECKO_PLAN` | `pro` for the hackathon Analyst key, `demo` for CoinGecko's free Demo key |
+| `COINGECKO_API_KEY` | Your CoinGecko API key |
+| `SOLANA_RPC_URL` | Solana RPC for the Blink (e.g. Helius free tier). Empty = public mainnet RPC |
+| `NEXT_PUBLIC_SITE_URL` | Public URL of the site, used in share links and the Blink |
+
+Check CoinGecko coverage for tokens you know have died:
+
+```bash
+npm run check:coverage -- <token address> <token address>
+```
+
+## Deploy (Vercel, free Hobby plan)
+
+1. Check the production build locally: `npm run build`.
+2. Push this folder to a **public** GitHub repo (the hackathon requires one). `.env.local` is git-ignored, so
+   your key stays local.
+3. On vercel.com: **Add New → Project → Import** the repo. Vercel detects Next.js; keep the default settings.
+4. Under **Environment Variables**, add:
+   - `COINGECKO_PLAN` = `pro`
+   - `COINGECKO_API_KEY` = your key
+   - `SOLANA_RPC_URL` = your Helius URL (optional)
+   - `NEXT_PUBLIC_SITE_URL` is optional: the production URL is detected automatically. Set it only for a custom
+     domain.
+5. **Deploy.** Every push to `main` redeploys automatically.
+
+After deploying, check:
+- `https://<your-app>.vercel.app/token/<address>` shows an autopsy.
+- `https://<your-app>.vercel.app/actions.json` returns the Actions rules.
+- The Blink works on dial.to: `https://dial.to/?action=solana-action:https://<your-app>.vercel.app/api/actions/autopsy`
+- Sharing a token link on X shows the preview card.
+
+## The graveyard (scheduled job)
+
+[`scripts/graveyard.ts`](scripts/graveyard.ts) samples pump.fun tokens that graduated to PumpSwap, autopsies each
+one when its pool is 7 days old, and re-checks survivors at 30 days. Only real launches count: tokens that once traded
+$10,000+ in a day. Results are stored in [`data/graveyard.json`](data/graveyard.json), which the home page reads
+directly (no API calls at page load).
+
+[`.github/workflows/graveyard.yml`](.github/workflows/graveyard.yml) runs it every 6 hours and commits the file,
+which redeploys Vercel. Add `COINGECKO_API_KEY` under the repo's **Settings → Secrets and variables → Actions**.
+
+```bash
+npm run graveyard                                   # one normal run
+npm run graveyard -- --backfill-days 14 --per-slot 4  # backfill the last two weeks of launches
+```
+
+Pool discovery uses CoinGecko's on-chain megafilter, an Analyst-plan endpoint.
+
+## How it decides
+
+Fixed rules, no AI guesswork (see [`lib/autopsy.ts`](lib/autopsy.ts)):
+
+- **Dead**: price 90%+ below its peak, and liquidity under $1,000 or last-7-day volume under both 1% of its best
+  week and $10,000.
+- Prices come from candle opens and closes, never wicks, so one stray trade can't fake a peak or a crash. Listed
+  coins use CoinGecko's full cross-market history; other tokens use their main pool's history.
+- **Likely rug pull**: fell 80%+ within 24 hours, and under $500 of liquidity is left.
+- **Insider dump**: fell 80%+ within 24 hours while the top 10 holders own 50%+ of supply.
+- **Sudden collapse**: fell 80%+ within 24 hours, otherwise.
+- **Slow bleed**: never fell over 50% in a day, and took 7+ days to die.
+- **Abandoned**: any other dead token.
+
+**Time of death** is the first moment after the peak that the price closed 90%+ below it.
+
+## How CoinGecko API is used
+
+CoinGecko's on-chain data is the whole product. For each token ([`lib/coingecko.ts`](lib/coingecko.ts)):
+
+- `GET /onchain/networks/solana/tokens/{address}`: name, symbol and the token's top pool
+- `GET /onchain/networks/solana/tokens/{address}/info`: holder concentration, mint and freeze authority
+- `GET /onchain/networks/solana/pools/{pool}`: current liquidity and pool creation date
+- `GET /onchain/networks/solana/pools/{pool}/ohlcv/day` and `/hour`: the full price and volume history, then an hourly
+  zoom on the crash
+
+CoinGecko keeps data for pools that have since died, which is what makes an autopsy possible. Responses are cached for
+6 hours, so each token costs about five API calls. CoinGecko is credited on every page that shows its data.
+
+## How Solana is used
+
+- **On-chain data**: every autopsy is built from Solana DEX pool, holder and token-authority data.
+- **Blink (Solana Action)**: [`app/api/actions/autopsy/route.ts`](app/api/actions/autopsy/route.ts) turns any autopsy
+  into a Blink that can be shared on X. Clicking "Sign the death certificate" asks the user's wallet to sign a Memo
+  program transaction recording the verdict on-chain. It costs only the network fee and moves no funds.
+  [`app/actions.json/route.ts`](app/actions.json/route.ts) registers the Action for Blink clients.
+
+## Stack
+
+Next.js (App Router) + TypeScript, Tailwind CSS, TradingView lightweight-charts, `@solana/actions` +
+`@solana/web3.js`. Runs entirely on free tiers (Vercel Hobby, CoinGecko, Helius).

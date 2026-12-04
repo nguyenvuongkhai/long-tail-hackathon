@@ -1,0 +1,199 @@
+import Link from "next/link";
+import graveyardJson from "@/data/graveyard.json";
+import { CauseBadge } from "@/components/CauseBadge";
+import { SearchForm } from "@/components/SearchForm";
+import { Sparkline } from "@/components/Sparkline";
+import { CAUSES, RULES, type Cause } from "@/lib/autopsy";
+import { pct, usd } from "@/lib/format";
+import { EMPTY_GRAVEYARD, SAMPLE, graveyardStats, type Graveyard } from "@/lib/graveyard";
+
+// Written by scripts/graveyard.ts on a schedule; no API calls when the page loads.
+const raw = graveyardJson as unknown;
+const graveyard: Graveyard = Array.isArray(raw) ? EMPTY_GRAVEYARD : { ...EMPTY_GRAVEYARD, ...(raw as Partial<Graveyard>) };
+
+const DEATH_CAUSES: Cause[] = ["liquidity_pulled", "insider_dump", "sudden_collapse", "slow_bleed", "abandoned"];
+const FILTERS: { id: string; label: string; match: (c: Cause) => boolean }[] = [
+  { id: "all", label: "All", match: () => true },
+  { id: "dead", label: "Dead", match: (c) => CAUSES[c].dead },
+  { id: "liquidity_pulled", label: "Rug pulls", match: (c) => c === "liquidity_pulled" },
+  { id: "insider_dump", label: "Insider dumps", match: (c) => c === "insider_dump" },
+  { id: "alive", label: "Survivors", match: (c) => c === "alive" },
+];
+const PAGE_SIZE = 50;
+
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string; filter?: string; page?: string }>;
+}) {
+  const { error, filter = "all", page = "1" } = await searchParams;
+  const active = FILTERS.find((f) => f.id === filter) ?? FILTERS[0];
+  const rows = graveyard.entries.filter((e) => active.match(e.cause));
+  const pageNum = Math.max(1, Math.min(Number(page) || 1, Math.ceil(rows.length / PAGE_SIZE) || 1));
+  const shown = rows.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE);
+
+  const st = graveyardStats(graveyard.entries);
+  const summary = [
+    { label: "Tokens autopsied", value: st.checked.toLocaleString() },
+    { label: "Dead within 7 days", value: pct(st.deadWithinWeek), down: true },
+    { label: "Deaths that were rug pulls", value: pct(st.rugShare), down: true },
+    {
+      label: "Median lifespan",
+      value:
+        st.medianLifespanDays === null
+          ? "—"
+          : `${Math.round(st.medianLifespanDays)} day${Math.round(st.medianLifespanDays) === 1 ? "" : "s"}`,
+    },
+  ];
+
+  const href = (f: string, p = 1) => `/?filter=${f}${p > 1 ? `&page=${p}` : ""}`;
+
+  return (
+    <div className="space-y-10 pt-8">
+      <section className="space-y-2">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Solana token graveyard</h1>
+        <p className="max-w-2xl text-sm text-muted sm:text-base">
+          Every 6 hours we autopsy a sample of pump.fun tokens that graduated to PumpSwap a week earlier, and check the
+          survivors again at 30 days. Only real launches count: tokens that once traded $
+          {SAMPLE.minPeakDailyVolumeUsd.toLocaleString()}+ in a day.
+        </p>
+        <div className="pt-2 md:hidden">
+          <SearchForm />
+        </div>
+        {error === "invalid" && <p className="text-sm text-down">That doesn&apos;t look like a Solana address.</p>}
+      </section>
+
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {summary.map((s) => (
+          <div key={s.label} className="rounded-xl border border-border bg-surface p-4">
+            <p className="text-xs font-medium text-muted">{s.label}</p>
+            <p className={`mt-1 text-xl font-bold ${s.down ? "text-down" : ""}`}>{s.value}</p>
+          </div>
+        ))}
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <nav className="flex flex-wrap gap-1" aria-label="Filter graves">
+            {FILTERS.map((f) => (
+              <Link
+                key={f.id}
+                href={href(f.id)}
+                aria-current={f.id === active.id ? "page" : undefined}
+                className={`inline-flex h-8 items-center rounded-md px-3 text-sm font-bold transition-colors ${
+                  f.id === active.id
+                    ? "border border-border bg-surface-2 text-fg shadow-[inset_0_-3px_0_var(--border)]"
+                    : "text-muted hover:bg-surface-2 hover:text-fg"
+                }`}
+              >
+                {f.label}
+              </Link>
+            ))}
+          </nav>
+          {graveyard.updatedAt && (
+            <p className="text-xs text-muted">Updated {graveyard.updatedAt.slice(0, 16).replace("T", " ")} UTC</p>
+          )}
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-border bg-surface">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted">
+                <th className="w-10 px-4 py-3 text-left font-semibold">#</th>
+                <th className="px-2 py-3 text-left font-semibold">Token</th>
+                <th className="px-2 py-3 text-left font-semibold">Verdict</th>
+                <th className="px-2 py-3 text-right font-semibold">Peak</th>
+                <th className="px-2 py-3 text-right font-semibold">From peak</th>
+                <th className="px-2 py-3 text-right font-semibold">Lived</th>
+                <th className="px-2 py-3 text-right font-semibold">Launched</th>
+                <th className="px-4 py-3 text-right font-semibold">Life</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((e, i) => (
+                <tr key={e.address} className="border-b border-border last:border-0 hover:bg-surface-2">
+                  <td className="px-4 py-3 text-muted">{(pageNum - 1) * PAGE_SIZE + i + 1}</td>
+                  <td className="max-w-[220px] px-2 py-3">
+                    <Link href={`/token/${e.address}`} className="flex items-center gap-2.5 font-semibold hover:text-brand">
+                      <TokenAvatar src={e.imageUrl} symbol={e.symbol} />
+                      <span className="truncate">{e.name}</span>
+                      <span className="shrink-0 text-xs font-normal text-muted">{e.symbol}</span>
+                    </Link>
+                  </td>
+                  <td className="px-2 py-3">
+                    <CauseBadge cause={e.cause} />
+                  </td>
+                  <td className="px-2 py-3 text-right">{usd(e.peakPrice)}</td>
+                  <td className={`px-2 py-3 text-right font-medium ${e.dead ? "text-down" : ""}`}>-{pct(e.drawdown)}</td>
+                  <td className="px-2 py-3 text-right">{e.dead ? `${e.lifespanDays}d` : "—"}</td>
+                  <td className="px-2 py-3 text-right text-muted">{e.poolCreatedAt?.slice(0, 10) ?? "—"}</td>
+                  <td className="px-4 py-2 text-right">
+                    <Sparkline values={e.spark} up={!e.dead} />
+                  </td>
+                </tr>
+              ))}
+              {shown.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-muted">
+                    {graveyard.entries.length === 0
+                      ? "The first graveyard run hasn't happened yet. Search any token above to run an autopsy now."
+                      : "No tokens match this filter yet."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {rows.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted">
+              {(pageNum - 1) * PAGE_SIZE + 1}–{Math.min(pageNum * PAGE_SIZE, rows.length)} of {rows.length}
+            </span>
+            <div className="flex gap-2">
+              {pageNum > 1 && (
+                <Link href={href(active.id, pageNum - 1)} className="font-semibold hover:text-brand">
+                  ← Newer
+                </Link>
+              )}
+              {pageNum * PAGE_SIZE < rows.length && (
+                <Link href={href(active.id, pageNum + 1)} className="font-semibold hover:text-brand">
+                  Older →
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-bold">How a cause of death is decided</h2>
+        <p className="max-w-3xl text-sm text-muted">
+          A token is dead when its price is {RULES.deadDrawdown * 100}%+ below its peak and either liquidity is under $
+          {RULES.deadLiquidityUsd.toLocaleString()} or last week&apos;s volume is under {RULES.deadVolumeRatio * 100}% of
+          its best week and under ${RULES.deadWeeklyVolumeUsd.toLocaleString()}. Then the first matching pattern wins.
+          No AI guesswork.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {DEATH_CAUSES.map((c) => (
+            <div key={c} className="rounded-xl border border-border bg-surface p-4">
+              <CauseBadge cause={c} />
+              <p className="mt-2 text-sm text-muted">{CAUSES[c].rule}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function TokenAvatar({ src, symbol }: { src: string | null; symbol: string }) {
+  return src ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" className="h-6 w-6 shrink-0 rounded-full" />
+  ) : (
+    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted">
+      {symbol.slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
