@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { LinkButton } from "@/components/Button";
 import { CauseBadge } from "@/components/CauseBadge";
+import { DeployerHistory, DeployerHistorySkeleton } from "@/components/DeployerHistory";
 import { PriceChart } from "@/components/PriceChart";
 import { RiskPanel } from "@/components/RiskPanel";
 import { Tabs } from "@/components/Tabs";
@@ -229,6 +231,10 @@ export default async function TokenPage({ params }: Props) {
               { id: "lab", label: "Lab results", content: lab },
             ]}
           />
+          {/* Solana RPC lookup, streamed in separately so the autopsy never waits on it. */}
+          <Suspense fallback={<DeployerHistorySkeleton />}>
+            <DeployerHistory mint={address} />
+          </Suspense>
         </section>
       </div>
     </div>
