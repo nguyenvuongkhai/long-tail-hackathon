@@ -32,6 +32,15 @@ Check CoinGecko coverage for tokens you know have died:
 npm run check:coverage -- <token address> <token address>
 ```
 
+Run the unit tests (Node's built-in test runner; no network, no API key needed):
+
+```bash
+npm test
+```
+
+They cover every cause-of-death rule in [`lib/autopsy.ts`](lib/autopsy.ts) with synthetic price histories, plus the
+graveyard stats, formatting, address check and the top-holders filter (with CoinGecko responses mocked).
+
 ## Deploy (Vercel, free Hobby plan)
 
 1. Check the production build locally: `npm run build`.
