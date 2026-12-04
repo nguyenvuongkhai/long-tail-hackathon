@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { LinkButton } from "@/components/Button";
 import { CauseBadge } from "@/components/CauseBadge";
 import { DeployerHistory, DeployerHistorySkeleton } from "@/components/DeployerHistory";
+import { CopyAddress } from "@/components/CopyAddress";
 import { PriceChart } from "@/components/PriceChart";
 import { RiskPanel } from "@/components/RiskPanel";
 import { Tabs } from "@/components/Tabs";
@@ -209,7 +210,7 @@ export default async function TokenPage({ params }: Props) {
 
           <div className="space-y-1 text-xs text-muted">
             <p>
-              Contract <span className="font-mono text-fg" title={address}>{shortAddress(address)}</span>
+              Contract <CopyAddress address={address} label={shortAddress(address)} />
             </p>
             {report.poolName && (
               <p>
