@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AreaSeries,
+  CandlestickSeries,
   ColorType,
   CrosshairMode,
   PriceScaleMode,
@@ -34,6 +35,7 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   // Open on the crash: daily candles start after an intraday dump, so they hide the story.
   const [view, setView] = useState<"day" | "hour">(hourly.length >= 2 ? "hour" : "day");
+  const [type, setType] = useState<"line" | "candles">("line");
   const candles = view === "day" ? daily : hourly;
 
   useEffect(() => {
@@ -43,6 +45,7 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
     const muted = cssVar("--muted", "#64748b");
     const border = cssVar("--border", "#e5e7eb");
     const down = cssVar("--down", "#e5484d");
+    const up = cssVar("--up", "#00a83e");
     const peak = cssVar("--peak", "#ba7517");
     const fg = cssVar("--fg", "#0f172a");
 
@@ -65,21 +68,39 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
       handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true },
     });
 
-    const series = chart.addSeries(AreaSeries, {
-      lineColor: down,
-      lineWidth: 2,
-      topColor: withAlpha(down, 0.22),
-      bottomColor: withAlpha(down, 0),
+    const common = {
       priceLineVisible: false,
-      priceFormat: { type: "custom", formatter: (p: number) => usd(p), minMove: 1e-12 },
-      // The line plots closes; stretch the axis so the intraday peak stays in view.
+      priceFormat: { type: "custom" as const, formatter: (p: number) => usd(p), minMove: 1e-12 },
+      // Stretch the axis so the peak (from opens/closes) always stays in view.
       autoscaleInfoProvider: (original: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
         const r = original();
         if (!r || !peakPrice) return r;
         return { ...r, priceRange: { minValue: r.priceRange.minValue, maxValue: Math.max(r.priceRange.maxValue, peakPrice) } };
       },
-    });
-    series.setData(candles.map((c) => ({ time: c.time as UTCTimestamp, value: c.close })));
+    };
+    let series;
+    if (type === "candles") {
+      series = chart.addSeries(CandlestickSeries, {
+        ...common,
+        upColor: up,
+        downColor: down,
+        borderVisible: false,
+        wickUpColor: up,
+        wickDownColor: down,
+      });
+      series.setData(
+        candles.map((c) => ({ time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close })),
+      );
+    } else {
+      series = chart.addSeries(AreaSeries, {
+        ...common,
+        lineColor: down,
+        lineWidth: 2,
+        topColor: withAlpha(down, 0.22),
+        bottomColor: withAlpha(down, 0),
+      });
+      series.setData(candles.map((c) => ({ time: c.time as UTCTimestamp, value: c.close })));
+    }
     if (peakPrice) {
       series.createPriceLine({
         price: peakPrice,
@@ -112,7 +133,7 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
 
     chart.timeScale().fitContent();
     return () => chart.remove();
-  }, [candles, markers, view, peakPrice]);
+  }, [candles, markers, view, peakPrice, type]);
 
   return (
     <div className="space-y-3">
@@ -130,6 +151,19 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
               {v === "day" ? "Full life (daily)" : "The crash (hourly)"}
             </button>
           ))}
+          <div className="inline-flex overflow-hidden rounded-md border border-border text-xs" role="group" aria-label="Chart type">
+            {(["line", "candles"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setType(t)}
+                aria-pressed={type === t}
+                className={`px-3 font-semibold ${type === t ? "bg-surface-2 text-fg" : "bg-surface text-muted hover:text-fg"}`}
+              >
+                {t === "line" ? "Line" : "Candles"}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted">
           <span className="flex items-center gap-1.5">
