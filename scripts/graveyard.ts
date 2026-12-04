@@ -77,6 +77,7 @@ async function autopsy(pool: MegafilterPool): Promise<GraveEntry | "skip"> {
     peakPrice: s.peakPrice,
     drawdown: s.drawdown,
     lifespanDays: s.lifespanDays,
+    timeOfDeath: s.timeOfDeath,
     liquidityUsd: s.liquidityUsd,
     peakDailyVolumeUsd,
     spark: report.daily.slice(-30).map((c) => Number(c.close.toPrecision(4))),
