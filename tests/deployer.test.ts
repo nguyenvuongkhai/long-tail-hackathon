@@ -191,7 +191,7 @@ describe("findDeployer", () => {
     const deployerSigs = calls.find((c) => c.method === "getSignaturesForAddress" && c.params[0] === "Deployer1");
     assert.equal((deployerSigs?.params[1] as { limit: number }).limit, DEPLOYER_LIMITS.recentSignatures);
     const created = calls.find((c) => c.method === "getTransaction" && c.params[0] === "create");
-    assert.deepEqual(created?.params[1], { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+    assert.deepEqual(created?.params[1], { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "confirmed" });
     assert.ok(maxInFlight() <= DEPLOYER_LIMITS.concurrency);
   });
 

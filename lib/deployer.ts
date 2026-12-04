@@ -112,10 +112,11 @@ async function oldestSuccessfulSignature(
   return { signature: oldest, complete: false };
 }
 
+/** Version 1 is the newest transaction format; asking for less makes the RPC reject those transactions. */
 function getTransaction(rpc: Rpc, signature: string) {
   return rpc<ParsedTransaction | null>("getTransaction", [
     signature,
-    { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" },
+    { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "confirmed" },
   ]);
 }
 
