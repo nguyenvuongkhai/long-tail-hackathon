@@ -28,6 +28,8 @@ export type GraveEntry = {
   peakPrice: number;
   drawdown: number;
   lifespanDays: number;
+  /** Unix seconds when the price first closed 90%+ below its peak. Missing in entries written before it was stored. */
+  timeOfDeath?: number | null;
   liquidityUsd: number | null;
   peakDailyVolumeUsd: number;
   /** Up to 30 daily closes for the table sparkline. */
@@ -42,6 +44,17 @@ export type Graveyard = {
 };
 
 export const EMPTY_GRAVEYARD: Graveyard = { updatedAt: null, entries: [], skipped: [] };
+
+/** Reads data/graveyard.json. Tolerates the old hand-written array format and missing fields. */
+export function parseGraveyard(raw: unknown): Graveyard {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...EMPTY_GRAVEYARD };
+  const g = raw as Partial<Graveyard>;
+  return {
+    updatedAt: typeof g.updatedAt === "string" ? g.updatedAt : null,
+    entries: Array.isArray(g.entries) ? g.entries : [],
+    skipped: Array.isArray(g.skipped) ? g.skipped : [],
+  };
+}
 
 export function median(xs: number[]): number | null {
   if (xs.length === 0) return null;

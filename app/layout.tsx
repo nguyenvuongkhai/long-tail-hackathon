@@ -28,6 +28,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               </span>
               <span className="font-bold tracking-tight">Rug Autopsy</span>
             </Link>
+            <nav className="flex items-center gap-4 text-sm font-semibold text-muted">
+              <Link href="/" className="hover:text-fg">
+                Graveyard
+              </Link>
+              <Link href="/insights" className="hover:text-fg">
+                Insights
+              </Link>
+            </nav>
             <div className="ml-auto hidden w-full max-w-md md:block">
               <SearchForm size="sm" />
             </div>

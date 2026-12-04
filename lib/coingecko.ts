@@ -55,6 +55,8 @@ export type TokenAttributes = {
   image_url: string | null;
   price_usd: string | null;
   fdv_usd: string | null;
+  /** Null for many small tokens; fall back to fdv_usd. */
+  market_cap_usd?: string | null;
   total_reserve_in_usd: string | null;
   /** Set when the token is also a listed CoinGecko coin (e.g. "bonk"); null for most meme coins. */
   coingecko_coin_id?: string | null;

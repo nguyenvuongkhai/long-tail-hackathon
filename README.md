@@ -23,7 +23,7 @@ npm run dev                  # http://localhost:3000
 | --- | --- |
 | `COINGECKO_PLAN` | `pro` for the hackathon Analyst key, `demo` for CoinGecko's free Demo key |
 | `COINGECKO_API_KEY` | Your CoinGecko API key |
-| `SOLANA_RPC_URL` | Solana RPC for the Blink (e.g. Helius free tier). Empty = public mainnet RPC |
+| `SOLANA_RPC_URL` | Solana RPC (e.g. Helius free tier) for the Blink and the deployer history. Empty = public mainnet RPC, which is slower and rate-limited |
 | `NEXT_PUBLIC_SITE_URL` | Public URL of the site, used in share links and the Blink |
 
 Check CoinGecko coverage for tokens you know have died:
@@ -38,8 +38,9 @@ Run the unit tests (Node's built-in test runner; no network, no API key needed):
 npm test
 ```
 
-They cover every cause-of-death rule in [`lib/autopsy.ts`](lib/autopsy.ts) with synthetic price histories, plus the
-graveyard stats, formatting, address check and the top-holders filter (with CoinGecko responses mocked).
+They cover every cause-of-death rule in [`lib/autopsy.ts`](lib/autopsy.ts) with synthetic price histories, the
+graveyard and insights stats, the risk rules, the deployer lookup (with a fake Solana RPC), formatting, the address
+check and the top-holders filter (with CoinGecko responses mocked).
 
 ## Deploy (Vercel, free Hobby plan)
 
@@ -78,6 +79,19 @@ npm run graveyard -- --backfill-days 14 --per-slot 4  # backfill the last two we
 
 Pool discovery uses CoinGecko's on-chain megafilter, an Analyst-plan endpoint.
 
+### Insights page
+
+[`/insights`](app/insights/page.tsx) is built from `data/graveyard.json` at deploy time (no API calls), using
+[`lib/insights.ts`](lib/insights.ts):
+
+- **Causes of death**: count and share of all deaths, and the mix per launch week (Monday-UTC week the pool was
+  created).
+- **Median lifespan**: pool creation to time of death. Uses the exact time of death where stored, else whole days.
+- **Dead by day 7 / day 30**, without survivorship bias: only pools at least N days old count; a token counts as dead
+  if it died by day N, as not dead if it was checked at N+ days old, and is left out otherwise.
+- **Hour of death** (UTC). The graveyard job stores the exact time of death from this version on, so this chart
+  fills in as new tokens are added.
+
 ## How it decides
 
 Fixed rules, no AI guesswork (see [`lib/autopsy.ts`](lib/autopsy.ts)):
@@ -94,12 +108,31 @@ Fixed rules, no AI guesswork (see [`lib/autopsy.ts`](lib/autopsy.ts)):
 
 **Time of death** is the first moment after the peak that the price closed 90%+ below it.
 
+### "Still alive?" risk check
+
+Tokens that aren't dead get a risk check instead ([`lib/risk.ts`](lib/risk.ts)). Each signal shows its rule and source:
+
+| Signal | Warning | Red flag | Source |
+| --- | --- | --- | --- |
+| Top 10 holders (pools excluded) | 30%+ | 50%+ | Top holders |
+| Mint authority | | still enabled | Token info |
+| Freeze authority | | still enabled | Token info |
+| Main-pool liquidity / market cap (FDV if no market cap) | under 5% | under 2% | Pool + Token |
+| Down from peak | 50%+ | 75%+ | Price history |
+
+Overall: **high** with 2+ red flags, **elevated** with 1 red flag or 2+ warnings, **low** otherwise, **unknown** when
+no signal has data. Missing data never counts against a token.
+
 ## How CoinGecko API is used
 
 CoinGecko's on-chain data is the whole product. For each token ([`lib/coingecko.ts`](lib/coingecko.ts)):
 
-- `GET /onchain/networks/solana/tokens/{address}`: name, symbol and the token's top pool
-- `GET /onchain/networks/solana/tokens/{address}/info`: holder concentration, mint and freeze authority
+- `GET /onchain/networks/solana/tokens/{address}`: name, symbol, the token's top pool, and market cap / FDV for the
+  risk check
+- `GET /onchain/networks/solana/tokens/{address}/info`: image, mint and freeze authority
+- `GET /onchain/networks/solana/tokens/{address}/top_holders`: top-10 holder share, with liquidity pools left out
+- `GET /coins/{id}/market_chart`: full cross-market history for listed coins
+- `GET /onchain/pools/megafilter`: newly graduated PumpSwap pools for the graveyard
 - `GET /onchain/networks/solana/pools/{pool}`: current liquidity and pool creation date
 - `GET /onchain/networks/solana/pools/{pool}/ohlcv/day` and `/hour`: the full price and volume history, then an hourly
   zoom on the crash
@@ -114,6 +147,13 @@ CoinGecko keeps data for pools that have since died, which is what makes an auto
   into a Blink that can be shared on X. Clicking "Sign the death certificate" asks the user's wallet to sign a Memo
   program transaction recording the verdict on-chain. It costs only the network fee and moves no funds.
   [`app/actions.json/route.ts`](app/actions.json/route.ts) registers the Action for Blink clients.
+- **Deployer history**: [`lib/deployer.ts`](lib/deployer.ts) finds who created a token using Solana RPC
+  (`SOLANA_RPC_URL`, else the public mainnet RPC). The creation transaction is the oldest successful one on the
+  token's Metaplex metadata account (or on the mint itself if it has none); the deployer is the wallet that paid for
+  it. Its 40 most recent transactions are then checked for other `initializeMint` calls (SPL Token or Token-2022) to
+  list its other launches, with their verdicts. Results are cached per token for 24 hours, and the section loads
+  separately so the autopsy never waits for it. If the creator can't be found (history longer than 3,000
+  transactions) or the RPC fails, the section is hidden.
 
 ## Stack
 

@@ -5,12 +5,11 @@ import { SearchForm } from "./SearchForm";
 import { Sparkline } from "./Sparkline";
 import { CAUSES, RULES, type Cause } from "@/lib/autopsy";
 import { pct, usd } from "@/lib/format";
-import { EMPTY_GRAVEYARD, SAMPLE, graveyardStats, type Graveyard } from "@/lib/graveyard";
+import { SAMPLE, graveyardStats, parseGraveyard } from "@/lib/graveyard";
 
 // Written by scripts/graveyard.ts on a schedule; no API calls when the page loads.
 // Every filter/page is pre-built (static), so switching filters is served from the CDN.
-const raw = graveyardJson as unknown;
-const graveyard: Graveyard = Array.isArray(raw) ? EMPTY_GRAVEYARD : { ...EMPTY_GRAVEYARD, ...(raw as Partial<Graveyard>) };
+const graveyard = parseGraveyard(graveyardJson as unknown);
 
 const DEATH_CAUSES: Cause[] = ["liquidity_pulled", "insider_dump", "sudden_collapse", "slow_bleed", "abandoned"];
 export const FILTERS: { id: string; label: string; match: (c: Cause) => boolean }[] = [
@@ -62,7 +61,10 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
         <p className="max-w-2xl text-sm text-muted sm:text-base">
           Every 6 hours we autopsy a sample of pump.fun tokens that graduated to PumpSwap a week earlier, and check the
           survivors again at 30 days. Only real launches count: tokens that once traded $
-          {SAMPLE.minPeakDailyVolumeUsd.toLocaleString()}+ in a day.
+          {SAMPLE.minPeakDailyVolumeUsd.toLocaleString()}+ in a day.{" "}
+          <Link href="/insights" className="font-semibold text-fg underline hover:text-brand">
+            See what the graveyard shows →
+          </Link>
         </p>
         <div className="pt-2 md:hidden">
           <SearchForm />

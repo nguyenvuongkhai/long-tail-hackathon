@@ -29,6 +29,14 @@ export type AutopsyReport = {
   daily: Candle[];
   hourly: Candle[];
   verdict: Verdict;
+  /** Raw inputs, kept for the risk check so it needs no extra API calls. */
+  liquidityUsd: number | null;
+  top10Pct: number | null;
+  mintAuthority: string | null;
+  freezeAuthority: string | null;
+  marketCapUsd: number | null;
+  /** "Market cap", or "FDV" when CoinGecko has no market cap for the token. */
+  marketCapLabel: "Market cap" | "FDV";
 };
 
 function num(v: string | number | null | undefined): number | null {
@@ -87,12 +95,18 @@ export async function buildAutopsyUncached(address: string): Promise<AutopsyRepo
     });
   }
 
+  const liquidityUsd = num(pool?.attributes.reserve_in_usd);
+  // CoinGecko reports 0 or null market cap for many small tokens; treat both as unknown.
+  const positive = (n: number | null) => (n !== null && n > 0 ? n : null);
+  const marketCap = positive(num(token.attributes.market_cap_usd));
+  const fdv = positive(num(token.attributes.fdv_usd));
+
   const verdict = diagnose({
     poolFound: poolAddress !== null || historySource === "coin",
     daily,
     hourly,
     dailySource: historySource === "coin" ? "Coin market chart" : "Pool OHLCV daily",
-    liquidityUsd: num(pool?.attributes.reserve_in_usd),
+    liquidityUsd,
     top10Pct,
     mintAuthority: info?.attributes.mint_authority,
     freezeAuthority: info?.attributes.freeze_authority,
@@ -111,5 +125,11 @@ export async function buildAutopsyUncached(address: string): Promise<AutopsyRepo
     daily,
     hourly,
     verdict,
+    liquidityUsd,
+    top10Pct,
+    mintAuthority: info?.attributes.mint_authority ?? null,
+    freezeAuthority: info?.attributes.freeze_authority ?? null,
+    marketCapUsd: marketCap ?? fdv,
+    marketCapLabel: marketCap !== null ? "Market cap" : "FDV",
   };
 }
