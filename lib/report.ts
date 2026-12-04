@@ -16,6 +16,6 @@ export const buildAutopsy = cache(buildAutopsyUncached);
  * A token's creator never changes; the launch list may grow, hence the expiry. RPC errors throw
  * and so are never cached.
  */
-export const getDeployer = unstable_cache(async (mint: string) => findDeployer(createRpc(), mint), ["deployer-v2"], {
+export const getDeployer = unstable_cache(async (mint: string) => findDeployer(createRpc(), mint), ["deployer-v3"], {
   revalidate: 86_400,
 });
