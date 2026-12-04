@@ -108,7 +108,11 @@ export async function DeployerHistory({ mint }: { mint: string }) {
       )}
 
       <p className="text-xs text-muted">
-        From Solana RPC: the deployer is the wallet that paid for the token&apos;s creation transaction. Only its{" "}
+        From Solana RPC: the deployer is{" "}
+        {info.source === "pump.fun"
+          ? "the creator pump.fun recorded for this token"
+          : "the wallet that paid for the token's creation transaction"}
+        . Only its{" "}
         {DEPLOYER_LIMITS.recentSignatures} most recent transactions are checked for other launches, so older launches
         from busy wallets may be missing.
       </p>

@@ -148,9 +148,10 @@ CoinGecko keeps data for pools that have since died, which is what makes an auto
   program transaction recording the verdict on-chain. It costs only the network fee and moves no funds.
   [`app/actions.json/route.ts`](app/actions.json/route.ts) registers the Action for Blink clients.
 - **Deployer history**: [`lib/deployer.ts`](lib/deployer.ts) finds who created a token using Solana RPC
-  (`SOLANA_RPC_URL`, else the public mainnet RPC). The creation transaction is the oldest successful one on the
-  token's Metaplex metadata account (or on the mint itself if it has none); the deployer is the wallet that paid for
-  it. Its 40 most recent transactions are then checked for other `initializeMint` calls (SPL Token or Token-2022) to
+  (`SOLANA_RPC_URL`, else the public mainnet RPC). For pump.fun tokens it reads the creator pump.fun records in the
+  token's bonding-curve account (one call). Otherwise the creation transaction is the oldest successful one on the
+  token's Metaplex metadata account (or on the mint itself if it has none), and the deployer is the wallet that paid
+  for it. Its 40 most recent transactions are then checked for other `initializeMint` calls (SPL Token or Token-2022) to
   list its other launches, with their verdicts. Results are cached per token for 24 hours, and the section loads
   separately so the autopsy never waits for it. If the creator can't be found (history longer than 3,000
   transactions) or the RPC fails, the section is hidden.

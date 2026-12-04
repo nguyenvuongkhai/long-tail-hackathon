@@ -7,6 +7,12 @@ import type { Rpc } from "./rpc";
  */
 
 export const METADATA_PROGRAM_ID = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s";
+export const PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
+/**
+ * pump.fun BondingCurve account: 8-byte discriminator, five u64 reserves/supply fields, `complete` (bool),
+ * then `creator` (32 bytes). Curves created before pump.fun added the creator field are shorter.
+ */
+const BONDING_CURVE_CREATOR_OFFSET = 8 + 5 * 8 + 1;
 export const TOKEN_PROGRAM_IDS = new Set([
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", // SPL Token
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb", // Token-2022
@@ -39,7 +45,10 @@ export type ParsedTransaction = {
 export type Launch = { mint: string; signature: string; blockTime: number | null };
 export type DeployerInfo = {
   deployer: string;
-  creationSignature: string;
+  /** How the deployer was found: pump.fun's bonding-curve record, or the payer of the creation transaction. */
+  source: "pump.fun" | "creation-transaction";
+  /** Null when the deployer came from pump.fun and the creation isn't among its recent transactions. */
+  creationSignature: string | null;
   creationTime: number | null;
   /** Other tokens this wallet created, newest first (the looked-up token excluded). */
   launches: Launch[];
@@ -55,6 +64,30 @@ export function metadataPda(mint: string): string {
     program,
   );
   return pda.toBase58();
+}
+
+/** The token's pump.fun bonding-curve account (PDA). */
+export function bondingCurvePda(mint: string): string {
+  const program = new PublicKey(PUMP_PROGRAM_ID);
+  const [pda] = PublicKey.findProgramAddressSync([Buffer.from("bonding-curve"), new PublicKey(mint).toBuffer()], program);
+  return pda.toBase58();
+}
+
+type AccountInfo = { value: { owner: string; data: [string, string] | string } | null } | null;
+
+/**
+ * The creator pump.fun recorded for `mint`, from its bonding-curve account: one RPC call, however long the
+ * token's history. Null if it isn't a pump.fun token or its curve predates the creator field.
+ * pump.fun tokens are Token-2022 with on-mint metadata, so they have no Metaplex metadata account.
+ */
+export async function pumpFunCreator(rpc: Rpc, mint: string): Promise<string | null> {
+  const acc = await rpc<AccountInfo>("getAccountInfo", [bondingCurvePda(mint), { encoding: "base64" }]);
+  const value = acc?.value;
+  if (!value || value.owner !== PUMP_PROGRAM_ID || !Array.isArray(value.data)) return null;
+  const data = Buffer.from(value.data[0], "base64");
+  const bytes = data.subarray(BONDING_CURVE_CREATOR_OFFSET, BONDING_CURVE_CREATOR_OFFSET + 32);
+  if (bytes.length < 32 || bytes.every((b) => b === 0)) return null;
+  return new PublicKey(bytes).toBase58();
 }
 
 /**
@@ -127,17 +160,27 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
  * Returns null when the creator can't be determined; RPC failures throw (so callers don't cache them).
  */
 export async function findDeployer(rpc: Rpc, mint: string): Promise<DeployerInfo | null> {
-  // 1. Creation transaction: the oldest successful one on the metadata account (created together with
-  //    the mint by launchpads like pump.fun), else on the mint itself. If the history is longer than
-  //    we're willing to page through, give up rather than blame a random later wallet.
-  let creation = await oldestSuccessfulSignature(rpc, metadataPda(mint));
-  if (!creation.signature || !creation.complete) creation = await oldestSuccessfulSignature(rpc, mint);
-  if (!creation.signature || !creation.complete) return null;
+  // 1. pump.fun tokens: the creator is recorded in the bonding curve. One call, works for any history length.
+  let deployer = await pumpFunCreator(rpc, mint);
+  let source: DeployerInfo["source"] = "pump.fun";
+  let creationSignature: string | null = null;
+  let creationTime: number | null = null;
 
-  // 2. The deployer is whoever paid for that transaction.
-  const tx = await getTransaction(rpc, creation.signature);
-  const deployer = tx ? feePayer(tx) : null;
-  if (!tx || !deployer) return null;
+  if (!deployer) {
+    // 2. Otherwise, the creation transaction: the oldest successful one on the metadata account (created
+    //    together with the mint), else on the mint itself. If the history is longer than we're willing to
+    //    page through, give up rather than blame a random later wallet. The deployer paid for it.
+    let creation = await oldestSuccessfulSignature(rpc, metadataPda(mint));
+    if (!creation.signature || !creation.complete) creation = await oldestSuccessfulSignature(rpc, mint);
+    if (!creation.signature || !creation.complete) return null;
+
+    const tx = await getTransaction(rpc, creation.signature);
+    deployer = tx ? feePayer(tx) : null;
+    if (!tx || !deployer) return null;
+    source = "creation-transaction";
+    creationSignature = creation.signature;
+    creationTime = tx.blockTime ?? null;
+  }
 
   // 3. Other launches among the deployer's most recent successful transactions that it paid for.
   const recent = (
@@ -149,18 +192,21 @@ export async function findDeployer(rpc: Rpc, mint: string): Promise<DeployerInfo
   const seen = new Set([mint]);
   txs.forEach((t, i) => {
     if (!t || t.meta?.err != null || feePayer(t) !== deployer) return;
+    const blockTime = t.blockTime ?? recent[i].blockTime ?? null;
     for (const m of mintsCreated(t)) {
+      if (m === mint) {
+        // The looked-up token's own creation, when it's recent enough to be in this window.
+        if (!creationSignature) {
+          creationSignature = recent[i].signature;
+          creationTime = blockTime;
+        }
+        continue;
+      }
       if (seen.has(m)) continue;
       seen.add(m);
-      launches.push({ mint: m, signature: recent[i].signature, blockTime: t.blockTime ?? recent[i].blockTime ?? null });
+      launches.push({ mint: m, signature: recent[i].signature, blockTime });
     }
   });
 
-  return {
-    deployer,
-    creationSignature: creation.signature,
-    creationTime: tx.blockTime ?? null,
-    launches,
-    scanned: recent.length,
-  };
+  return { deployer, source, creationSignature, creationTime, launches, scanned: recent.length };
 }
