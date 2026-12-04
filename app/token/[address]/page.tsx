@@ -4,10 +4,12 @@ import { notFound } from "next/navigation";
 import { LinkButton } from "@/components/Button";
 import { CauseBadge } from "@/components/CauseBadge";
 import { PriceChart } from "@/components/PriceChart";
+import { RiskPanel } from "@/components/RiskPanel";
 import { Tabs } from "@/components/Tabs";
 import { CAUSES } from "@/lib/autopsy";
 import { day, pct, usd } from "@/lib/format";
 import { buildAutopsy } from "@/lib/report";
+import { assessRisk } from "@/lib/risk";
 import { siteUrl } from "@/lib/site";
 import { isSolanaAddress } from "@/lib/solana";
 
@@ -40,6 +42,20 @@ export default async function TokenPage({ params }: Props) {
   const s = verdict.stats;
   const dead = CAUSES[verdict.cause].dead;
 
+  // Live tokens ("alive" or "not enough data") get a risk check instead of a death certificate.
+  const risk = dead
+    ? null
+    : assessRisk({
+        top10Pct: report.top10Pct,
+        mintAuthority: report.mintAuthority,
+        freezeAuthority: report.freezeAuthority,
+        liquidityUsd: report.liquidityUsd,
+        marketCapUsd: report.marketCapUsd,
+        marketCapLabel: report.marketCapLabel,
+        drawdown: s?.drawdown ?? null,
+        historySource: report.historySource === "coin" ? "Coin market chart" : "Pool OHLCV daily",
+      });
+
   const pageUrl = `${SITE}/token/${address}`;
   const blinkUrl = `https://dial.to/?action=${encodeURIComponent(
     `solana-action:${SITE}/api/actions/autopsy?address=${address}`,
@@ -71,6 +87,7 @@ export default async function TokenPage({ params }: Props) {
       ) : (
         <p className="rounded-xl bg-surface-2 p-6 text-sm text-muted">No price history to chart.</p>
       )}
+      {risk && <RiskPanel risk={risk} />}
       <div className="rounded-xl border border-border p-5">
         <h2 className="font-bold">What happened</h2>
         <p className="mt-1.5 leading-relaxed">{verdict.summary}</p>
@@ -152,6 +169,16 @@ export default async function TokenPage({ params }: Props) {
               {verdict.headline}
             </p>
           </div>
+          {risk && (
+            <p className="-mt-2 text-sm">
+              <span className={`font-semibold ${risk.overall === "high" ? "text-down" : risk.overall === "elevated" ? "text-peak" : risk.overall === "low" ? "text-up" : "text-muted"}`}>
+                {risk.title}
+              </span>
+              <span className="text-muted">
+                {risk.overall === "unknown" ? ": not enough data." : ` · ${risk.redFlags} red flag${risk.redFlags === 1 ? "" : "s"}, ${risk.warnings} warning${risk.warnings === 1 ? "" : "s"}`}
+              </span>
+            </p>
+          )}
 
           {facts.length > 0 && (
             <dl className="divide-y divide-border border-y border-border text-sm">
