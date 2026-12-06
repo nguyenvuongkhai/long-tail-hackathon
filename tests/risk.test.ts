@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { RULES } from "../lib/autopsy";
-import { assessRisk, RISK_RULES, type RiskInput } from "../lib/risk";
+import { assessRisk, RISK_RULES, riskScore, type RiskInput } from "../lib/risk";
 
 /** A healthy token: every signal OK. */
 function input(o: Partial<RiskInput> = {}): RiskInput {
@@ -108,5 +108,31 @@ describe("assessRisk: overall", () => {
   it("missing signals don't count against a token", () => {
     const r = assessRisk(input({ top10Pct: null, marketCapUsd: null }));
     assert.equal(r.overall, "low");
+  });
+});
+
+describe("riskScore", () => {
+  const sig = (...levels: ("ok" | "warning" | "red_flag" | "no_data")[]) => levels.map((level) => ({ level }));
+
+  it("averages the signals with data: OK 100, warning 50, red flag 0", () => {
+    assert.equal(riskScore(sig("ok", "ok", "ok", "ok", "ok")), 100);
+    assert.equal(riskScore(sig("ok", "warning", "red_flag", "ok")), 63); // 2.5 / 4
+    assert.equal(riskScore(sig("red_flag", "red_flag")), 0);
+  });
+
+  it("leaves out signals without data, and is null with none", () => {
+    assert.equal(riskScore(sig("ok", "no_data", "no_data")), 100);
+    assert.equal(riskScore(sig("no_data", "no_data")), null);
+    assert.equal(riskScore([]), null);
+  });
+
+  it("is part of every assessment", () => {
+    assert.equal(assessRisk(input()).score, 100);
+    // mint enabled (red) + drawdown 60% (warning) → (0 + 0.5 + 1 + 1 + 1) / 5
+    assert.equal(assessRisk(input({ mintAuthority: "Mint111", drawdown: 0.6 })).score, 70);
+    assert.equal(
+      assessRisk(input({ top10Pct: null, mintAuthority: null, freezeAuthority: null, liquidityUsd: null, drawdown: null })).score,
+      null,
+    );
   });
 });

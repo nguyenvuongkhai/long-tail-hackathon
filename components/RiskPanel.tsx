@@ -22,9 +22,13 @@ export function RiskPanel({ risk }: { risk: RiskAssessment }) {
         <h2 className="font-bold">Still alive? Risk check</h2>
         <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${OVERALL_TONE[risk.overall]}`}>
           {risk.title}
+          {risk.score !== null && ` · score ${risk.score}/100`}
         </span>
       </div>
       <p className="mt-1.5 text-sm text-muted">{risk.summary}</p>
+      <p className="mt-1 text-xs text-muted">
+        Score: the average of the signals with data, where OK counts 100, a warning 50 and a red flag 0.
+      </p>
 
       <div className="mt-4 overflow-hidden rounded-xl border border-border">
         <table className="w-full text-sm">

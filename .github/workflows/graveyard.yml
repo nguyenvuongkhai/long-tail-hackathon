@@ -17,6 +17,10 @@ on:
       per_slot:
         description: "Tokens per 6-hour slot"
         default: "40"
+      rescore_survivors:
+        description: "Also re-check survivors that have no survival score yet"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -47,6 +51,7 @@ jobs:
           npx tsx scripts/graveyard.ts
           --backfill-days ${{ github.event.inputs.backfill_days || '0' }}
           --per-slot ${{ github.event.inputs.per_slot || '40' }}
+          ${{ github.event.inputs.rescore_survivors == 'true' && '--rescore-survivors' || '' }}
 
       - name: Commit results
         run: |

@@ -1,4 +1,5 @@
 import type { Cause } from "./autopsy";
+import type { RiskOverall } from "./risk";
 
 /**
  * The graveyard dataset, written by scripts/graveyard.ts (run on a schedule by GitHub Actions)
@@ -34,7 +35,11 @@ export type GraveEntry = {
   peakDailyVolumeUsd: number;
   /** Up to 30 daily closes for the table sparkline. */
   spark: number[];
+  /** Risk check at `checkedAt`, for tokens that weren't dead then. Missing in entries written before it was stored. */
+  risk?: GraveRisk | null;
 };
+
+export type GraveRisk = { overall: RiskOverall; score: number | null; redFlags: number; warnings: number };
 
 export type Graveyard = {
   updatedAt: string | null;
@@ -54,6 +59,12 @@ export function parseGraveyard(raw: unknown): Graveyard {
     entries: Array.isArray(g.entries) ? g.entries : [],
     skipped: Array.isArray(g.skipped) ? g.skipped : [],
   };
+}
+
+/** Highest survival score first; entries without a score last; ties keep their order (newest check first). */
+export function sortBySurvivalScore(entries: GraveEntry[]): GraveEntry[] {
+  const score = (e: GraveEntry) => e.risk?.score ?? -1;
+  return [...entries].sort((a, b) => score(b) - score(a));
 }
 
 export function median(xs: number[]): number | null {

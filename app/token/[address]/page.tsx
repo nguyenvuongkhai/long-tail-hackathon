@@ -12,7 +12,7 @@ import { Tabs } from "@/components/Tabs";
 import { CAUSES } from "@/lib/autopsy";
 import { day, pct, usd } from "@/lib/format";
 import { buildAutopsy } from "@/lib/report";
-import { assessRisk } from "@/lib/risk";
+import { riskFromReport } from "@/lib/risk";
 import { siteUrl } from "@/lib/site";
 import { isSolanaAddress } from "@/lib/solana";
 
@@ -48,16 +48,7 @@ export default async function TokenPage({ params }: Props) {
   // Live tokens ("alive" or "not enough data") get a risk check instead of a death certificate.
   const risk = dead
     ? null
-    : assessRisk({
-        top10Pct: report.top10Pct,
-        mintAuthority: report.mintAuthority,
-        freezeAuthority: report.freezeAuthority,
-        liquidityUsd: report.liquidityUsd,
-        marketCapUsd: report.marketCapUsd,
-        marketCapLabel: report.marketCapLabel,
-        drawdown: s?.drawdown ?? null,
-        historySource: report.historySource === "coin" ? "Coin market chart" : "Pool OHLCV daily",
-      });
+    : riskFromReport(report);
 
   const pageUrl = `${SITE}/token/${address}`;
   const blinkUrl = `https://dial.to/?action=${encodeURIComponent(

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Cause } from "../lib/autopsy";
-import { graveyardStats, median, type GraveEntry } from "../lib/graveyard";
+import { graveyardStats, median, sortBySurvivalScore, type GraveEntry } from "../lib/graveyard";
 
 function entry(cause: Cause, dead: boolean, lifespanDays: number, checkedAtAgeDays = 7): GraveEntry {
   return {
@@ -59,5 +59,19 @@ describe("graveyardStats", () => {
     assert.equal(st.deadWithinWeek, 3 / 4);
     assert.equal(st.rugShare, 1 / 4);
     assert.equal(st.medianLifespanDays, 2); // dead lifespans 1, 1, 3, 20
+  });
+});
+
+describe("sortBySurvivalScore", () => {
+  it("puts the safest first and unscored survivors last, keeping order on ties", () => {
+    const scored = (score: number | null, name: string) => ({
+      ...entry("alive", false, 0),
+      name,
+      risk: { overall: "low" as const, score, redFlags: 0, warnings: 0 },
+    });
+    const old = { ...entry("alive", false, 0), name: "old" }; // written before scores were stored
+    const rows = [scored(50, "a"), old, scored(100, "b"), scored(null, "c"), scored(50, "d")];
+    assert.deepEqual(sortBySurvivalScore(rows).map((e) => e.name), ["b", "a", "d", "old", "c"]);
+    assert.deepEqual(rows.map((e) => e.name), ["a", "old", "b", "c", "d"], "input unchanged");
   });
 });

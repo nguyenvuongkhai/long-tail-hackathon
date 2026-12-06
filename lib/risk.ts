@@ -1,4 +1,5 @@
 import { authorityStatus, RULES } from "./autopsy";
+import type { AutopsyReport } from "./build";
 import { pct, usd } from "./format";
 
 /**
@@ -29,8 +30,24 @@ export type RiskAssessment = {
   summary: string;
   redFlags: number;
   warnings: number;
+  /** 0–100, higher is safer; null when no signal has data. See `riskScore`. */
+  score: number | null;
   signals: RiskSignal[];
 };
+
+/** Points per signal for the score: a pass counts fully, a warning half, a red flag nothing. */
+export const SCORE_POINTS: Record<Exclude<SignalLevel, "no_data">, number> = { ok: 1, warning: 0.5, red_flag: 0 };
+
+/**
+ * Survival score, 0–100 (higher is safer): the average of the signals that have data.
+ * Signals without data are left out, so missing data never lowers the score.
+ */
+export function riskScore(signals: Pick<RiskSignal, "level">[]): number | null {
+  const scored = signals.filter((s) => s.level !== "no_data");
+  if (scored.length === 0) return null;
+  const sum = scored.reduce((t, s) => t + SCORE_POINTS[s.level as keyof typeof SCORE_POINTS], 0);
+  return Math.round((sum / scored.length) * 100);
+}
 
 export type RiskInput = {
   top10Pct: number | null;
@@ -126,5 +143,19 @@ export function assessRisk(input: RiskInput): RiskAssessment {
       : `${RISK_TITLES[overall]}: ${plural(redFlags, "red flag")}, ${plural(warnings, "warning")}` +
         (flagged.length ? ` (${flagged.join(", ")}).` : ".");
 
-  return { overall, title: RISK_TITLES[overall], summary, redFlags, warnings, signals };
+  return { overall, title: RISK_TITLES[overall], summary, redFlags, warnings, score: riskScore(signals), signals };
+}
+
+/** The risk check for an autopsy report (same inputs on the token page and in the graveyard job). */
+export function riskFromReport(report: AutopsyReport): RiskAssessment {
+  return assessRisk({
+    top10Pct: report.top10Pct,
+    mintAuthority: report.mintAuthority,
+    freezeAuthority: report.freezeAuthority,
+    liquidityUsd: report.liquidityUsd,
+    marketCapUsd: report.marketCapUsd,
+    marketCapLabel: report.marketCapLabel,
+    drawdown: report.verdict.stats?.drawdown ?? null,
+    historySource: report.historySource === "coin" ? "Coin market chart" : "Pool OHLCV daily",
+  });
 }

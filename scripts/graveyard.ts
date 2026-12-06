@@ -10,13 +10,15 @@
  *   npx tsx scripts/graveyard.ts --backfill-days 14 --per-slot 6
  *     → for each 6-hour slot between 7 and 7+14 days ago, up to 6 tokens
  *
- * Options: --per-slot N (default 40), --dry-run (don't write the file).
+ * Options: --per-slot N (default 40), --dry-run (don't write the file),
+ *   --rescore-survivors (also re-check survivors that have no survival score yet; ~6 calls each).
  * Locally, load your key first: node --env-file=.env.local … or `npm run graveyard`.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CAUSES } from "../lib/autopsy";
 import { buildAutopsyUncached } from "../lib/build";
+import { riskFromReport } from "../lib/risk";
 import { getPoolsCreatedBetween, type MegafilterPool } from "../lib/coingecko";
 import { EMPTY_GRAVEYARD, SAMPLE, type GraveEntry, type Graveyard } from "../lib/graveyard";
 
@@ -33,6 +35,7 @@ function arg(name: string, fallback: number): number {
 const backfillDays = arg("backfill-days", 0);
 const perSlot = arg("per-slot", 40);
 const dryRun = process.argv.includes("--dry-run");
+const rescoreSurvivors = process.argv.includes("--rescore-survivors");
 
 function load(): Graveyard {
   try {
@@ -62,6 +65,8 @@ async function autopsy(pool: MegafilterPool): Promise<GraveEntry | "skip"> {
   const peakDailyVolumeUsd = Math.max(0, ...report.daily.map((c) => c.volume));
   if (peakDailyVolumeUsd < SAMPLE.minPeakDailyVolumeUsd) return "skip";
 
+  const dead = CAUSES[report.verdict.cause].dead;
+  const risk = dead ? null : riskFromReport(report);
   const created = pool.createdAt ? Date.parse(pool.createdAt) : NaN;
   const ageDays = Number.isFinite(created) ? Math.floor((Date.now() - created) / 86_400_000) : 7;
   return {
@@ -73,7 +78,7 @@ async function autopsy(pool: MegafilterPool): Promise<GraveEntry | "skip"> {
     checkedAt: new Date().toISOString(),
     checkedAtAgeDays: ageDays,
     cause: report.verdict.cause,
-    dead: CAUSES[report.verdict.cause].dead,
+    dead,
     peakPrice: s.peakPrice,
     drawdown: s.drawdown,
     lifespanDays: s.lifespanDays,
@@ -81,6 +86,7 @@ async function autopsy(pool: MegafilterPool): Promise<GraveEntry | "skip"> {
     liquidityUsd: s.liquidityUsd,
     peakDailyVolumeUsd,
     spark: report.daily.slice(-30).map((c) => Number(c.close.toPrecision(4))),
+    risk: risk && { overall: risk.overall, score: risk.score, redFlags: risk.redFlags, warnings: risk.warnings },
   };
 }
 
@@ -126,7 +132,13 @@ async function main() {
     return Date.now() - Date.parse(e.poolCreatedAt) >= SAMPLE.checkAgesDays[1] * 86_400_000;
   });
 
-  console.log(`slots: ${slots.length}, new candidates: ${fresh.length}, 30-day re-checks: ${recheck.length}`);
+  // Optional: survivors stored before the survival score existed.
+  const rechecking = new Set(recheck.map((e) => e.address));
+  if (rescoreSurvivors) {
+    for (const e of data.entries) if (!e.dead && e.risk === undefined && !rechecking.has(e.address)) recheck.push(e);
+  }
+
+  console.log(`slots: ${slots.length}, new candidates: ${fresh.length}, re-checks: ${recheck.length}`);
 
   // 3. Autopsies
   let added = 0;

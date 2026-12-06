@@ -5,7 +5,8 @@ import { SearchForm } from "./SearchForm";
 import { Sparkline } from "./Sparkline";
 import { CAUSES, RULES, type Cause } from "@/lib/autopsy";
 import { isoDay, isoHour, pct, usd } from "@/lib/format";
-import { SAMPLE, graveyardStats, parseGraveyard } from "@/lib/graveyard";
+import { SAMPLE, graveyardStats, parseGraveyard, sortBySurvivalScore, type GraveRisk } from "@/lib/graveyard";
+import { RISK_TITLES } from "@/lib/risk";
 
 // Written by scripts/graveyard.ts on a schedule; no API calls when the page loads.
 // Every filter/page is pre-built (static), so switching filters is served from the CDN.
@@ -23,7 +24,10 @@ export const PAGE_SIZE = 50;
 
 export function filterRows(filterId: string) {
   const f = FILTERS.find((x) => x.id === filterId);
-  return f ? graveyard.entries.filter((e) => f.match(e.cause)) : null;
+  if (!f) return null;
+  const rows = graveyard.entries.filter((e) => f.match(e.cause));
+  // Survivors: safest first.
+  return f.id === "alive" ? sortBySurvivalScore(rows) : rows;
 }
 
 /** "/" for the first page of everything, otherwise /graves/{filter}[/{page}]. */
@@ -53,6 +57,8 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
   ];
 
   const href = graveHref;
+  const showScore = active.id === "alive";
+  const columns = showScore ? 9 : 8;
 
   return (
     <div className="space-y-10 pt-8">
@@ -111,6 +117,11 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
                 <th className="w-10 px-4 py-3 text-left font-semibold">#</th>
                 <th className="px-2 py-3 text-left font-semibold">Token</th>
                 <th className="px-2 py-3 text-left font-semibold">Verdict</th>
+                {showScore && (
+                  <th className="px-2 py-3 text-left font-semibold" title="Risk check at the last autopsy: 100 = every signal OK">
+                    Survival score
+                  </th>
+                )}
                 <th className="px-2 py-3 text-right font-semibold">Peak</th>
                 <th className="px-2 py-3 text-right font-semibold">From peak</th>
                 <th className="px-2 py-3 text-right font-semibold">Lived</th>
@@ -132,6 +143,11 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
                   <td className="px-2 py-3">
                     <CauseBadge cause={e.cause} />
                   </td>
+                  {showScore && (
+                    <td className="px-2 py-3">
+                      <SurvivalScore risk={e.risk} checkedAtAgeDays={e.checkedAtAgeDays} />
+                    </td>
+                  )}
                   <td className="px-2 py-3 text-right">{usd(e.peakPrice)}</td>
                   <td className={`px-2 py-3 text-right font-medium ${e.dead ? "text-down" : ""}`}>-{pct(e.drawdown)}</td>
                   <td className="px-2 py-3 text-right">{e.dead ? `${e.lifespanDays}d` : "—"}</td>
@@ -143,7 +159,7 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
               ))}
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted">
+                  <td colSpan={columns} className="px-4 py-10 text-center text-muted">
                     {graveyard.entries.length === 0
                       ? "The first graveyard run hasn't happened yet. Search any token above to run an autopsy now."
                       : "No tokens match this filter yet."}
@@ -203,6 +219,24 @@ function TokenAvatar({ src, symbol }: { src: string | null; symbol: string }) {
   ) : (
     <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted">
       {symbol.slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
+
+const SCORE_TONE: Record<GraveRisk["overall"], string> = {
+  high: "text-down",
+  elevated: "text-peak",
+  low: "text-up",
+  unknown: "text-muted",
+};
+
+/** "75 · Low risk", from the risk check stored at the token's last autopsy. */
+function SurvivalScore({ risk, checkedAtAgeDays }: { risk?: GraveRisk | null; checkedAtAgeDays: number }) {
+  if (!risk || risk.score === null) return <span className="text-muted">—</span>;
+  return (
+    <span className="whitespace-nowrap" title={`At its day-${checkedAtAgeDays} check`}>
+      <span className={`font-bold ${SCORE_TONE[risk.overall]}`}>{risk.score}</span>
+      <span className="text-xs text-muted"> · {RISK_TITLES[risk.overall]}</span>
     </span>
   );
 }
