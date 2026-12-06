@@ -76,14 +76,16 @@ which redeploys Vercel. Add `COINGECKO_API_KEY` under the repo's **Settings → 
 npm run graveyard                                   # one normal run
 npm run graveyard -- --backfill-days 14 --per-slot 4  # backfill the last two weeks of launches
 npm run graveyard -- --rescore-survivors            # also give survivors stored before scores existed a score
+npm run graveyard -- --refresh-dex-paid             # DexScreener paid status for tokens stored before it existed
 ```
 
-The workflow's **Run workflow** button has a matching "rescore survivors" option.
+The workflow's **Run workflow** button has matching "rescore survivors" and "refresh DEX paid" options.
 
 ### Dashboard filters
 
 - **By verdict**: All, Dead, Rug pulls, Insider dumps, Survivors. Survivors show their **survival score** (below) and
   are listed safest first.
+- **DEX paid**: tokens whose team paid DexScreener for a token profile (also marked in every list).
 - **Died in the last 24h / 7d / 30d**, counted back from the data's last update, most recent death first. Tokens
   autopsied before the exact time of death was stored are placed to the day.
 
@@ -158,6 +160,13 @@ CoinGecko's on-chain data is the whole product. For each token ([`lib/coingecko.
 
 CoinGecko keeps data for pools that have since died, which is what makes an autopsy possible. Responses are cached for
 6 hours, so each token costs about five API calls. CoinGecko is credited on every page that shows its data.
+
+## DexScreener (DEX paid)
+
+CoinGecko doesn't show whether a team paid DexScreener, so [`lib/dexscreener.ts`](lib/dexscreener.ts) reads
+DexScreener's free orders endpoint, `GET https://api.dexscreener.com/orders/v1/solana/{token}`. An approved token
+profile counts as **DEX paid**; ads, boosts and community takeovers are listed next to it. Token pages ask at the same
+time as the autopsy (cached 6 hours); the graveyard job stores the status for each token.
 
 ## How Solana is used
 
