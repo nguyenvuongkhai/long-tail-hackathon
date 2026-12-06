@@ -75,7 +75,19 @@ which redeploys Vercel. Add `COINGECKO_API_KEY` under the repo's **Settings → 
 ```bash
 npm run graveyard                                   # one normal run
 npm run graveyard -- --backfill-days 14 --per-slot 4  # backfill the last two weeks of launches
+npm run graveyard -- --rescore-survivors            # also give survivors stored before scores existed a score
 ```
+
+The workflow's **Run workflow** button has a matching "rescore survivors" option.
+
+### Dashboard filters
+
+- **By verdict**: All, Dead, Rug pulls, Insider dumps, Survivors. Survivors show their **survival score** (below) and
+  are listed safest first.
+- **Died in the last 24h / 7d / 30d**, counted back from the data's last update, most recent death first. Tokens
+  autopsied before the exact time of death was stored are placed to the day.
+
+Every filter and page is pre-built at deploy time.
 
 Pool discovery uses CoinGecko's on-chain megafilter, an Analyst-plan endpoint.
 
@@ -123,6 +135,10 @@ Tokens that aren't dead get a risk check instead ([`lib/risk.ts`](lib/risk.ts)).
 Overall: **high** with 2+ red flags, **elevated** with 1 red flag or 2+ warnings, **low** otherwise, **unknown** when
 no signal has data. Missing data never counts against a token.
 
+**Survival score** (0–100, higher is safer): the average of the signals with data, where OK counts 100, a warning 50
+and a red flag 0. The graveyard stores it at each survivor's last check (day 7 or day 30), so it describes the token
+then, not now; token pages show the current one.
+
 ## How CoinGecko API is used
 
 CoinGecko's on-chain data is the whole product. For each token ([`lib/coingecko.ts`](lib/coingecko.ts)):
@@ -134,6 +150,9 @@ CoinGecko's on-chain data is the whole product. For each token ([`lib/coingecko.
 - `GET /coins/{id}/market_chart`: full cross-market history for listed coins
 - `GET /onchain/pools/megafilter`: newly graduated PumpSwap pools for the graveyard
 - `GET /onchain/networks/solana/pools/{pool}`: current liquidity and pool creation date
+- `GET /onchain/networks/solana/pools/{pool}/ohlcv/minute` (5m / 15m): only when someone picks that chart time
+  frame, through [`app/api/candles/route.ts`](app/api/candles/route.ts). 1H and 1D use the autopsy's own candles,
+  and 4H is built from the hourly ones
 - `GET /onchain/networks/solana/pools/{pool}/ohlcv/day` and `/hour`: the full price and volume history, then an hourly
   zoom on the crash
 
