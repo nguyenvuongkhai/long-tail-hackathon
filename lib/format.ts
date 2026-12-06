@@ -15,12 +15,20 @@ export function pct(ratio: number | null | undefined): string {
   return `${(ratio * 100).toFixed(1)}%`;
 }
 
-/** Unix seconds → "2026-12-02" */
+/** Unix seconds → "2026/12/02" (UTC) */
 export function day(ts: number): string {
-  return new Date(ts * 1000).toISOString().slice(0, 10);
+  return new Date(ts * 1000).toISOString().slice(0, 10).replace(/-/g, "/");
 }
 
-/** Unix seconds → "2026-12-02 14:00 UTC" */
+/** Unix seconds → "2026/12/02 14:00 UTC" */
 export function hour(ts: number): string {
-  return `${new Date(ts * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return `${day(ts)} ${new Date(ts * 1000).toISOString().slice(11, 16)} UTC`;
+}
+
+/** ISO date or date-time string → the same display as `day` / `hour`. */
+export function isoDay(iso: string): string {
+  return day(Date.parse(iso) / 1000);
+}
+export function isoHour(iso: string): string {
+  return hour(Date.parse(iso) / 1000);
 }

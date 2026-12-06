@@ -3,7 +3,7 @@ import Link from "next/link";
 import graveyardJson from "@/data/graveyard.json";
 import { CauseBadge } from "@/components/CauseBadge";
 import { CAUSES, type Cause } from "@/lib/autopsy";
-import { pct } from "@/lib/format";
+import { isoDay, pct } from "@/lib/format";
 import { SAMPLE, parseGraveyard } from "@/lib/graveyard";
 import { computeInsights } from "@/lib/insights";
 
@@ -133,7 +133,7 @@ export default function InsightsPage() {
           <div className="space-y-2 rounded-xl border border-border bg-surface p-4">
             {byWeek.map((w) => (
               <div key={w.week} className="grid grid-cols-[96px_minmax(0,1fr)_56px] items-center gap-3 text-sm">
-                <span className="text-muted">{w.week}</span>
+                <span className="text-muted">{isoDay(w.week)}</span>
                 <div
                   className="flex h-5 overflow-hidden rounded-md"
                   role="img"

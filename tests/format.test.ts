@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { day, hour, pct, usd } from "../lib/format";
+import { day, hour, isoDay, isoHour, pct, usd } from "../lib/format";
 import { isSolanaAddress } from "../lib/solana";
 
 describe("usd", () => {
@@ -28,8 +28,10 @@ describe("pct", () => {
 
 describe("day and hour", () => {
   it("format Unix seconds in UTC", () => {
-    assert.equal(day(1_793_491_200), "2026-11-01");
-    assert.equal(hour(1_793_491_200 + 14 * 3_600), "2026-11-01 14:00 UTC");
+    assert.equal(day(1_793_491_200), "2026/11/01");
+    assert.equal(hour(1_793_491_200 + 14 * 3_600), "2026/11/01 14:00 UTC");
+    assert.equal(isoDay("2026-11-30"), "2026/11/30");
+    assert.equal(isoHour("2026-12-06T08:21:18.123Z"), "2026/12/06 08:21 UTC");
   });
 });
 

@@ -4,7 +4,7 @@ import { CauseBadge } from "./CauseBadge";
 import { SearchForm } from "./SearchForm";
 import { Sparkline } from "./Sparkline";
 import { CAUSES, RULES, type Cause } from "@/lib/autopsy";
-import { pct, usd } from "@/lib/format";
+import { isoDay, isoHour, pct, usd } from "@/lib/format";
 import { SAMPLE, graveyardStats, parseGraveyard } from "@/lib/graveyard";
 
 // Written by scripts/graveyard.ts on a schedule; no API calls when the page loads.
@@ -100,7 +100,7 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
             ))}
           </nav>
           {graveyard.updatedAt && (
-            <p className="text-xs text-muted">Updated {graveyard.updatedAt.slice(0, 16).replace("T", " ")} UTC</p>
+            <p className="text-xs text-muted">Updated {isoHour(graveyard.updatedAt)}</p>
           )}
         </div>
 
@@ -135,7 +135,7 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
                   <td className="px-2 py-3 text-right">{usd(e.peakPrice)}</td>
                   <td className={`px-2 py-3 text-right font-medium ${e.dead ? "text-down" : ""}`}>-{pct(e.drawdown)}</td>
                   <td className="px-2 py-3 text-right">{e.dead ? `${e.lifespanDays}d` : "—"}</td>
-                  <td className="px-2 py-3 text-right text-muted">{e.poolCreatedAt?.slice(0, 10) ?? "—"}</td>
+                  <td className="px-2 py-3 text-right text-muted">{e.poolCreatedAt ? isoDay(e.poolCreatedAt) : "—"}</td>
                   <td className="px-4 py-2 text-right">
                     <Sparkline values={e.spark} up={!e.dead} />
                   </td>
