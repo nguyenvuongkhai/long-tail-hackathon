@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { dexPaid, DexScreenerError, getDexOrders } from "../lib/dexscreener";
+import { dexFacts, dexPaid, DexScreenerError, getDexOrders } from "../lib/dexscreener";
+import { day } from "../lib/format";
 
 // Shapes copied from real DexScreener responses (orders/v1/solana/{token}).
 const PAID = {
@@ -72,5 +73,22 @@ describe("getDexOrders", () => {
     await assert.rejects(getDexOrders("T", { retries: 1, retryDelayMs: 0 }), DexScreenerError);
     respond({ status: 500 });
     await assert.rejects(getDexOrders("T"), /returned 500/);
+  });
+});
+
+describe("dexFacts", () => {
+  it("shows Yes with the payment date for a paid token", () => {
+    assert.deepEqual(dexFacts(dexPaid(PAID), day), [{ label: "DEX paid", value: "Yes · 2026/11/15", tone: "up" }]);
+  });
+
+  it("adds a promos row only when there are ads, boosts or a takeover", () => {
+    assert.deepEqual(dexFacts(dexPaid(BOOSTED), day)[1], { label: "DexScreener promos", value: "1 ad · 130 boosts" });
+    assert.equal(dexFacts(dexPaid(PAID), day).length, 1);
+  });
+
+  it("says No, Pending, or — when DexScreener couldn't be reached", () => {
+    assert.deepEqual(dexFacts(dexPaid({}), day), [{ label: "DEX paid", value: "No" }]);
+    assert.equal(dexFacts(dexPaid({ orders: [{ type: "tokenProfile", status: "processing" }] }), day)[0].value, "Pending");
+    assert.deepEqual(dexFacts(null, day), [{ label: "DEX paid", value: "—" }]);
   });
 });

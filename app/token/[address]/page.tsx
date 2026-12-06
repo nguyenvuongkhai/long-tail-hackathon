@@ -6,7 +6,7 @@ import { LinkButton } from "@/components/Button";
 import { CauseBadge } from "@/components/CauseBadge";
 import { DeployerHistory, DeployerHistorySkeleton } from "@/components/DeployerHistory";
 import { CopyAddress } from "@/components/CopyAddress";
-import { DexPaidBadge } from "@/components/DexPaidBadge";
+import { dexFacts, dexScreenerUrl } from "@/lib/dexscreener";
 import { PriceChart } from "@/components/PriceChart";
 import { RiskPanel } from "@/components/RiskPanel";
 import { Tabs } from "@/components/Tabs";
@@ -60,7 +60,7 @@ export default async function TokenPage({ params }: Props) {
     `$${report.symbol}: ${verdict.headline}. ${verdict.summary}`,
   )}&url=${encodeURIComponent(pageUrl)}`;
 
-  const facts: { label: string; value: string; tone?: "down" | "up" }[] = s
+  const facts: { label: string; value: string; tone?: "down" | "up"; href?: string }[] = s
     ? [
         { label: "Peak price", value: usd(s.peakPrice) },
         { label: "Peak date", value: day(s.peakTime) },
@@ -75,6 +75,8 @@ export default async function TokenPage({ params }: Props) {
         },
       ]
     : [];
+  // DexScreener rows link to the token's DexScreener page.
+  facts.push(...dexFacts(dex, day).map((f) => ({ ...f, href: dexScreenerUrl(address) })));
 
   const overview = (
     <div className="space-y-5">
@@ -189,7 +191,13 @@ export default async function TokenPage({ params }: Props) {
                 <div key={f.label} className="flex items-center justify-between py-2.5">
                   <dt className="text-muted">{f.label}</dt>
                   <dd className={`font-semibold ${f.tone === "down" ? "text-down" : f.tone === "up" ? "text-up" : ""}`}>
-                    {f.value}
+                    {f.href ? (
+                      <a href={f.href} target="_blank" rel="noreferrer" className="hover:underline">
+                        {f.value}
+                      </a>
+                    ) : (
+                      f.value
+                    )}
                   </dd>
                 </div>
               ))}
@@ -218,7 +226,6 @@ export default async function TokenPage({ params }: Props) {
                 {report.dexId && ` on ${report.dexId}`}
               </p>
             )}
-            <DexPaidBadge token={address} dex={dex} />
             <p className="pt-1">
               <CauseBadge cause={verdict.cause} />
             </p>

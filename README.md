@@ -165,7 +165,7 @@ CoinGecko keeps data for pools that have since died, which is what makes an auto
 
 CoinGecko doesn't show whether a team paid DexScreener, so [`lib/dexscreener.ts`](lib/dexscreener.ts) reads
 DexScreener's free orders endpoint, `GET https://api.dexscreener.com/orders/v1/solana/{token}`. An approved token
-profile counts as **DEX paid**; ads, boosts and community takeovers are listed next to it. Token pages ask at the same
+profile counts as **DEX paid**; ads, boosts and community takeovers are listed next to it. Token pages list it under the coin details (linking to DexScreener) and ask at the same
 time as the autopsy (cached 6 hours); the graveyard job stores the status for each token.
 
 ## How Solana is used

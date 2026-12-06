@@ -73,6 +73,28 @@ export function dexPaid(r: DexOrdersResponse): DexPaid {
   };
 }
 
+export type DexFact = { label: string; value: string; tone?: "up" | "down" };
+
+/**
+ * Rows for the token page's details list: "DEX paid" (always, "—" when DexScreener couldn't be reached),
+ * plus "DexScreener promos" when the token bought ads or boosts.
+ */
+export function dexFacts(dex: DexPaid | null, formatDay: (unixSeconds: number) => string): DexFact[] {
+  if (!dex) return [{ label: "DEX paid", value: "—" }];
+  const rows: DexFact[] = [
+    dex.status === "paid"
+      ? { label: "DEX paid", value: dex.paidAt ? `Yes · ${formatDay(dex.paidAt / 1000)}` : "Yes", tone: "up" }
+      : { label: "DEX paid", value: dex.status === "pending" ? "Pending" : "No" },
+  ];
+  const promos = [
+    dex.ads > 0 && `${dex.ads} ad${dex.ads === 1 ? "" : "s"}`,
+    dex.boosts > 0 && `${dex.boosts} boosts`,
+    dex.communityTakeover && "CTO",
+  ].filter((x): x is string => typeof x === "string");
+  if (promos.length) rows.push({ label: "DexScreener promos", value: promos.join(" · ") });
+  return rows;
+}
+
 /** The token's DexScreener page. */
 export function dexScreenerUrl(token: string): string {
   return `https://dexscreener.com/solana/${token}`;
