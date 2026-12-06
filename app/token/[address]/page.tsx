@@ -6,12 +6,13 @@ import { LinkButton } from "@/components/Button";
 import { CauseBadge } from "@/components/CauseBadge";
 import { DeployerHistory, DeployerHistorySkeleton } from "@/components/DeployerHistory";
 import { CopyAddress } from "@/components/CopyAddress";
+import { DexPaidBadge } from "@/components/DexPaidBadge";
 import { PriceChart } from "@/components/PriceChart";
 import { RiskPanel } from "@/components/RiskPanel";
 import { Tabs } from "@/components/Tabs";
 import { CAUSES } from "@/lib/autopsy";
 import { day, pct, usd } from "@/lib/format";
-import { buildAutopsy } from "@/lib/report";
+import { buildAutopsy, getDexPaid } from "@/lib/report";
 import { riskFromReport } from "@/lib/risk";
 import { siteUrl } from "@/lib/site";
 import { isSolanaAddress } from "@/lib/solana";
@@ -38,7 +39,8 @@ function shortAddress(a: string) {
 export default async function TokenPage({ params }: Props) {
   const { address } = await params;
   if (!isSolanaAddress(address)) notFound();
-  const report = await buildAutopsy(address);
+  // DexScreener is asked at the same time, so it adds no wait.
+  const [report, dex] = await Promise.all([buildAutopsy(address), getDexPaid(address)]);
   if (!report) notFound();
 
   const { verdict } = report;
@@ -216,6 +218,7 @@ export default async function TokenPage({ params }: Props) {
                 {report.dexId && ` on ${report.dexId}`}
               </p>
             )}
+            <DexPaidBadge token={address} dex={dex} />
             <p className="pt-1">
               <CauseBadge cause={verdict.cause} />
             </p>
