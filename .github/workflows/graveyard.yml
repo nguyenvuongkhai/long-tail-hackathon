@@ -21,6 +21,10 @@ on:
         description: "Also re-check survivors that have no survival score yet"
         type: boolean
         default: false
+      refresh_dex_paid:
+        description: "Look up DexScreener paid status for tokens that don't have it yet"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -52,6 +56,7 @@ jobs:
           --backfill-days ${{ github.event.inputs.backfill_days || '0' }}
           --per-slot ${{ github.event.inputs.per_slot || '40' }}
           ${{ github.event.inputs.rescore_survivors == 'true' && '--rescore-survivors' || '' }}
+          ${{ github.event.inputs.refresh_dex_paid == 'true' && '--refresh-dex-paid' || '' }}
 
       - name: Commit results
         run: |

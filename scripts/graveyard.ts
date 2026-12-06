@@ -11,13 +11,15 @@
  *     → for each 6-hour slot between 7 and 7+14 days ago, up to 6 tokens
  *
  * Options: --per-slot N (default 40), --dry-run (don't write the file),
- *   --rescore-survivors (also re-check survivors that have no survival score yet; ~6 calls each).
+ *   --rescore-survivors (also re-check survivors that have no survival score yet; ~6 calls each),
+ *   --refresh-dex-paid (look up DexScreener paid status for entries that don't have it; no CoinGecko calls).
  * Locally, load your key first: node --env-file=.env.local … or `npm run graveyard`.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CAUSES } from "../lib/autopsy";
 import { buildAutopsyUncached } from "../lib/build";
+import { dexPaid, getDexOrders } from "../lib/dexscreener";
 import { riskFromReport } from "../lib/risk";
 import { getPoolsCreatedBetween, type MegafilterPool } from "../lib/coingecko";
 import { EMPTY_GRAVEYARD, SAMPLE, type GraveEntry, type Graveyard } from "../lib/graveyard";
@@ -36,6 +38,17 @@ const backfillDays = arg("backfill-days", 0);
 const perSlot = arg("per-slot", 40);
 const dryRun = process.argv.includes("--dry-run");
 const rescoreSurvivors = process.argv.includes("--rescore-survivors");
+const refreshDexPaid = process.argv.includes("--refresh-dex-paid");
+
+/** DexScreener paid status for the graveyard; null if DexScreener couldn't be reached. */
+async function dexPaidFor(token: string): Promise<GraveEntry["dexPaid"]> {
+  try {
+    const d = dexPaid(await getDexOrders(token));
+    return { status: d.status, paidAt: d.paidAt };
+  } catch {
+    return null;
+  }
+}
 
 function load(): Graveyard {
   try {
@@ -67,6 +80,7 @@ async function autopsy(pool: MegafilterPool): Promise<GraveEntry | "skip"> {
 
   const dead = CAUSES[report.verdict.cause].dead;
   const risk = dead ? null : riskFromReport(report);
+  const dex = await dexPaidFor(report.address);
   const created = pool.createdAt ? Date.parse(pool.createdAt) : NaN;
   const ageDays = Number.isFinite(created) ? Math.floor((Date.now() - created) / 86_400_000) : 7;
   return {
@@ -86,6 +100,7 @@ async function autopsy(pool: MegafilterPool): Promise<GraveEntry | "skip"> {
     liquidityUsd: s.liquidityUsd,
     peakDailyVolumeUsd,
     spark: report.daily.slice(-30).map((c) => Number(c.close.toPrecision(4))),
+    dexPaid: dex,
     risk: risk && { overall: risk.overall, score: risk.score, redFlags: risk.redFlags, warnings: risk.warnings },
   };
 }
@@ -172,6 +187,17 @@ async function main() {
       console.log(`  ${r.dead ? "✝" : "♥"} ${r.symbol.padEnd(12)} ${CAUSES[r.cause].title}`);
     }
   });
+
+  // Optional: DexScreener status for entries stored before it existed (or when it failed). DexScreener's
+  // free API allows about 60 requests a minute, so these go one at a time, a second apart.
+  if (refreshDexPaid) {
+    const missing = [...byAddress.values()].filter((e) => e.dexPaid == null);
+    console.log(`DexScreener look-ups: ${missing.length}`);
+    for (const e of missing) {
+      e.dexPaid = await dexPaidFor(e.address);
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  }
 
   data.entries = [...byAddress.values()]
     .sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))

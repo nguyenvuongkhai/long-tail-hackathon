@@ -34,6 +34,7 @@ export const FILTERS: Filter[] = [
   { id: "insider_dump", label: "Insider dumps", group: "verdict", rows: byCause((c) => c === "insider_dump") },
   // Survivors: safest first.
   { id: "alive", label: "Survivors", group: "verdict", rows: (es) => sortBySurvivalScore(byCause((c) => c === "alive")(es)) },
+  { id: "dex-paid", label: "DEX paid", group: "verdict", rows: (es) => es.filter((e) => e.dexPaid?.status === "paid") },
   // Died in the last…: most recent death first.
   { id: "died-24h", label: "24h", group: "died", rows: (es) => diedWithin(es, 1, asOfMs) },
   { id: "died-7d", label: "7d", group: "died", rows: (es) => diedWithin(es, 7, asOfMs) },
@@ -158,6 +159,14 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
                       <TokenAvatar src={e.imageUrl} symbol={e.symbol} />
                       <span className="truncate">{e.name}</span>
                       <span className="shrink-0 text-xs font-normal text-muted">{e.symbol}</span>
+                      {e.dexPaid?.status === "paid" && (
+                        <span
+                          className="shrink-0 rounded-full bg-up-soft px-1.5 py-0.5 text-[10px] font-semibold text-up"
+                          title="Paid for a DexScreener token profile"
+                        >
+                          DEX paid
+                        </span>
+                      )}
                     </Link>
                   </td>
                   <td className="px-2 py-3">

@@ -1,4 +1,5 @@
 import type { Cause } from "./autopsy";
+import type { DexPaidStatus } from "./dexscreener";
 import type { RiskOverall } from "./risk";
 
 /**
@@ -37,6 +38,8 @@ export type GraveEntry = {
   spark: number[];
   /** Risk check at `checkedAt`, for tokens that weren't dead then. Missing in entries written before it was stored. */
   risk?: GraveRisk | null;
+  /** DexScreener paid status when last checked; null if DexScreener couldn't be reached. Missing in older entries. */
+  dexPaid?: { status: DexPaidStatus; paidAt: number | null } | null;
 };
 
 export type GraveRisk = { overall: RiskOverall; score: number | null; redFlags: number; warnings: number };
