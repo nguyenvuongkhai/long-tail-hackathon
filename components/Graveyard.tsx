@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Fragment } from "react";
 import graveyardJson from "@/data/graveyard.json";
 import { CauseBadge } from "./CauseBadge";
 import { SearchForm } from "./SearchForm";
@@ -104,13 +103,11 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <nav className="flex flex-wrap items-center gap-1" aria-label="Filter graves">
-            {FILTERS.map((f, i) => (
-              <Fragment key={f.id}>
-                {f.group === "died" && FILTERS[i - 1]?.group !== "died" && (
-                  <span className="ml-2 border-l border-border pl-3 text-xs font-semibold text-muted">Died in the last</span>
-                )}
+          <nav className="flex flex-wrap items-center gap-x-3 gap-y-2" aria-label="Filter graves">
+            <div className="flex flex-wrap gap-1">
+              {FILTERS.filter((f) => f.group === "verdict").map((f) => (
                 <Link
+                  key={f.id}
                   href={href(f.id)}
                   scroll={false}
                   aria-current={f.id === active.id ? "page" : undefined}
@@ -122,8 +119,25 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
                 >
                   {f.label}
                 </Link>
-              </Fragment>
-            ))}
+              ))}
+            </div>
+            {/* Time windows: one segmented switch, so they don't read as more verdict tabs. */}
+            <div className="inline-flex h-8 items-stretch overflow-hidden rounded-md border border-border text-sm" role="group" aria-label="Died in the last">
+              <span className="flex items-center bg-surface-2 px-2.5 text-xs font-semibold text-muted">Died in last</span>
+              {FILTERS.filter((f) => f.group === "died").map((f) => (
+                <Link
+                  key={f.id}
+                  href={href(f.id)}
+                  scroll={false}
+                  aria-current={f.id === active.id ? "page" : undefined}
+                  className={`flex items-center border-l border-border px-3 font-bold transition-colors ${
+                    f.id === active.id ? "bg-brand text-white" : "text-muted hover:bg-surface-2 hover:text-fg"
+                  }`}
+                >
+                  {f.label}
+                </Link>
+              ))}
+            </div>
           </nav>
           {graveyard.updatedAt && (
             <p className="text-xs text-muted">Updated {isoHour(graveyard.updatedAt)}</p>
