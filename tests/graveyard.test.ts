@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Cause } from "../lib/autopsy";
-import { graveyardStats, median, sortBySurvivalScore, type GraveEntry } from "../lib/graveyard";
+import { deathTimeMs, diedWithin, graveyardStats, median, sortBySurvivalScore, type GraveEntry } from "../lib/graveyard";
 
 function entry(cause: Cause, dead: boolean, lifespanDays: number, checkedAtAgeDays = 7): GraveEntry {
   return {
@@ -73,5 +73,33 @@ describe("sortBySurvivalScore", () => {
     const rows = [scored(50, "a"), old, scored(100, "b"), scored(null, "c"), scored(50, "d")];
     assert.deepEqual(sortBySurvivalScore(rows).map((e) => e.name), ["b", "a", "d", "old", "c"]);
     assert.deepEqual(rows.map((e) => e.name), ["a", "old", "b", "c", "d"], "input unchanged");
+  });
+});
+
+describe("deathTimeMs and diedWithin", () => {
+  const created = Date.parse("2026-11-20T00:00:00Z");
+  const H = 3_600_000;
+  const D = 24 * H;
+  const died = (name: string, o: Partial<GraveEntry>) => ({ ...entry("sudden_collapse", true, 2), name, ...o });
+
+  it("uses the exact time of death, else pool creation + lifespan, and null for survivors", () => {
+    assert.equal(deathTimeMs(died("x", { timeOfDeath: (created + 5 * H) / 1000 })), created + 5 * H);
+    assert.equal(deathTimeMs(died("x", { lifespanDays: 3 })), created + 3 * D);
+    assert.equal(deathTimeMs(died("x", { poolCreatedAt: null })), null);
+    assert.equal(deathTimeMs(entry("alive", false, 0)), null);
+  });
+
+  it("keeps deaths inside the window, most recent first", () => {
+    const asOf = created + 10 * D;
+    const rows = [
+      died("2d-ago", { timeOfDeath: (asOf - 2 * D) / 1000 }),
+      died("1h-ago", { timeOfDeath: (asOf - H) / 1000 }),
+      died("9d-ago", { lifespanDays: 1 }), // created + 1 day
+      died("future", { timeOfDeath: (asOf + H) / 1000 }), // after the data's own update time: ignored
+      entry("alive", false, 0),
+    ];
+    assert.deepEqual(diedWithin(rows, 1, asOf).map((e) => e.name), ["1h-ago"]);
+    assert.deepEqual(diedWithin(rows, 7, asOf).map((e) => e.name), ["1h-ago", "2d-ago"]);
+    assert.deepEqual(diedWithin(rows, 30, asOf).map((e) => e.name), ["1h-ago", "2d-ago", "9d-ago"]);
   });
 });

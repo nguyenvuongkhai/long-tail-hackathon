@@ -1,11 +1,20 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import graveyardJson from "@/data/graveyard.json";
 import { CauseBadge } from "./CauseBadge";
 import { SearchForm } from "./SearchForm";
 import { Sparkline } from "./Sparkline";
 import { CAUSES, RULES, type Cause } from "@/lib/autopsy";
 import { isoDay, isoHour, pct, usd } from "@/lib/format";
-import { SAMPLE, graveyardStats, parseGraveyard, sortBySurvivalScore, type GraveRisk } from "@/lib/graveyard";
+import {
+  SAMPLE,
+  diedWithin,
+  graveyardStats,
+  parseGraveyard,
+  sortBySurvivalScore,
+  type GraveEntry,
+  type GraveRisk,
+} from "@/lib/graveyard";
 import { RISK_TITLES } from "@/lib/risk";
 
 // Written by scripts/graveyard.ts on a schedule; no API calls when the page loads.
@@ -13,21 +22,28 @@ import { RISK_TITLES } from "@/lib/risk";
 const graveyard = parseGraveyard(graveyardJson as unknown);
 
 const DEATH_CAUSES: Cause[] = ["liquidity_pulled", "insider_dump", "sudden_collapse", "slow_bleed", "abandoned"];
-export const FILTERS: { id: string; label: string; match: (c: Cause) => boolean }[] = [
-  { id: "all", label: "All", match: () => true },
-  { id: "dead", label: "Dead", match: (c) => CAUSES[c].dead },
-  { id: "liquidity_pulled", label: "Rug pulls", match: (c) => c === "liquidity_pulled" },
-  { id: "insider_dump", label: "Insider dumps", match: (c) => c === "insider_dump" },
-  { id: "alive", label: "Survivors", match: (c) => c === "alive" },
+// "Now" for the time filters: when the data was last updated (the pages are rebuilt then).
+const asOfMs = graveyard.updatedAt ? Date.parse(graveyard.updatedAt) : Date.now();
+const byCause = (match: (c: Cause) => boolean) => (entries: GraveEntry[]) => entries.filter((e) => match(e.cause));
+
+type Filter = { id: string; label: string; group: "verdict" | "died"; rows: (entries: GraveEntry[]) => GraveEntry[] };
+export const FILTERS: Filter[] = [
+  { id: "all", label: "All", group: "verdict", rows: (es) => es },
+  { id: "dead", label: "Dead", group: "verdict", rows: byCause((c) => CAUSES[c].dead) },
+  { id: "liquidity_pulled", label: "Rug pulls", group: "verdict", rows: byCause((c) => c === "liquidity_pulled") },
+  { id: "insider_dump", label: "Insider dumps", group: "verdict", rows: byCause((c) => c === "insider_dump") },
+  // Survivors: safest first.
+  { id: "alive", label: "Survivors", group: "verdict", rows: (es) => sortBySurvivalScore(byCause((c) => c === "alive")(es)) },
+  // Died in the last…: most recent death first.
+  { id: "died-24h", label: "24h", group: "died", rows: (es) => diedWithin(es, 1, asOfMs) },
+  { id: "died-7d", label: "7d", group: "died", rows: (es) => diedWithin(es, 7, asOfMs) },
+  { id: "died-30d", label: "30d", group: "died", rows: (es) => diedWithin(es, 30, asOfMs) },
 ];
 export const PAGE_SIZE = 50;
 
 export function filterRows(filterId: string) {
   const f = FILTERS.find((x) => x.id === filterId);
-  if (!f) return null;
-  const rows = graveyard.entries.filter((e) => f.match(e.cause));
-  // Survivors: safest first.
-  return f.id === "alive" ? sortBySurvivalScore(rows) : rows;
+  return f ? f.rows(graveyard.entries) : null;
 }
 
 /** "/" for the first page of everything, otherwise /graves/{filter}[/{page}]. */
@@ -88,21 +104,25 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <nav className="flex flex-wrap gap-1" aria-label="Filter graves">
-            {FILTERS.map((f) => (
-              <Link
-                key={f.id}
-                href={href(f.id)}
-                scroll={false}
-                aria-current={f.id === active.id ? "page" : undefined}
-                className={`inline-flex h-8 items-center rounded-md px-3 text-sm font-bold transition-colors ${
-                  f.id === active.id
-                    ? "border border-border bg-surface-2 text-fg shadow-[inset_0_-3px_0_var(--border)]"
-                    : "text-muted hover:bg-surface-2 hover:text-fg"
-                }`}
-              >
-                {f.label}
-              </Link>
+          <nav className="flex flex-wrap items-center gap-1" aria-label="Filter graves">
+            {FILTERS.map((f, i) => (
+              <Fragment key={f.id}>
+                {f.group === "died" && FILTERS[i - 1]?.group !== "died" && (
+                  <span className="ml-2 border-l border-border pl-3 text-xs font-semibold text-muted">Died in the last</span>
+                )}
+                <Link
+                  href={href(f.id)}
+                  scroll={false}
+                  aria-current={f.id === active.id ? "page" : undefined}
+                  className={`inline-flex h-8 items-center rounded-md px-3 text-sm font-bold transition-colors ${
+                    f.id === active.id
+                      ? "border border-border bg-surface-2 text-fg shadow-[inset_0_-3px_0_var(--border)]"
+                      : "text-muted hover:bg-surface-2 hover:text-fg"
+                  }`}
+                >
+                  {f.label}
+                </Link>
+              </Fragment>
             ))}
           </nav>
           {graveyard.updatedAt && (
@@ -169,6 +189,13 @@ export function GraveyardView({ filterId, page }: { filterId: string; page: numb
             </tbody>
           </table>
         </div>
+
+        {active.group === "died" && (
+          <p className="text-xs text-muted">
+            Counted back from the last update{graveyard.updatedAt ? ` (${isoHour(graveyard.updatedAt)})` : ""}. Tokens
+            autopsied before the exact time of death was stored are placed to the day.
+          </p>
+        )}
 
         {rows.length > PAGE_SIZE && (
           <div className="flex items-center justify-between text-sm">

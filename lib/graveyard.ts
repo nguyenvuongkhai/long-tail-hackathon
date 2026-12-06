@@ -61,6 +61,29 @@ export function parseGraveyard(raw: unknown): Graveyard {
   };
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * When a token died, in ms. Uses the exact time of death when stored; older entries only have
+ * whole days of lifespan, so their time is pool creation + lifespan (approximate, to the day).
+ */
+export function deathTimeMs(e: GraveEntry): number | null {
+  if (!e.dead) return null;
+  if (e.timeOfDeath != null) return e.timeOfDeath * 1000;
+  const created = e.poolCreatedAt ? Date.parse(e.poolCreatedAt) : NaN;
+  return Number.isFinite(created) && Number.isFinite(e.lifespanDays) ? created + e.lifespanDays * DAY_MS : null;
+}
+
+/** Tokens that died within `days` before `asOfMs` (the dataset's update time), most recent death first. */
+export function diedWithin(entries: GraveEntry[], days: number, asOfMs: number): GraveEntry[] {
+  const from = asOfMs - days * DAY_MS;
+  return entries
+    .map((e) => ({ e, t: deathTimeMs(e) }))
+    .filter((x): x is { e: GraveEntry; t: number } => x.t !== null && x.t > from && x.t <= asOfMs)
+    .sort((a, b) => b.t - a.t)
+    .map((x) => x.e);
+}
+
 /** Highest survival score first; entries without a score last; ties keep their order (newest check first). */
 export function sortBySurvivalScore(entries: GraveEntry[]): GraveEntry[] {
   const score = (e: GraveEntry) => e.risk?.score ?? -1;
