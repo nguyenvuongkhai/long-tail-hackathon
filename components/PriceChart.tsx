@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AreaSeries,
   CandlestickSeries,
@@ -14,10 +14,20 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import type { Candle, Marker } from "@/lib/autopsy";
+import { aggregateCandles, minuteWindowEnd, TIMEFRAMES, timeframe, type TimeframeId } from "@/lib/candles";
 import { usd } from "@/lib/format";
-import { buttonClass } from "./Button";
 
-type Props = { daily: Candle[]; hourly: Candle[]; markers: Marker[]; peakPrice?: number };
+type Props = {
+  daily: Candle[];
+  hourly: Candle[];
+  markers: Marker[];
+  peakPrice?: number;
+  /** For 5m / 15m candles, fetched on demand. Those time frames are off without a pool. */
+  poolAddress?: string | null;
+  token?: string;
+};
+
+type Fetched = { status: "loading" } | { status: "ok"; candles: Candle[] } | { status: "error"; message: string };
 
 function cssVar(name: string, fallback: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -31,12 +41,65 @@ function withAlpha(hex: string, alpha: number) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
+const EMPTY: Candle[] = [];
+
+export function PriceChart({ daily, hourly, markers, peakPrice, poolAddress, token }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   // Open on the crash: daily candles start after an intraday dump, so they hide the story.
-  const [view, setView] = useState<"day" | "hour">(hourly.length >= 2 ? "hour" : "day");
+  const [tfId, setTfId] = useState<TimeframeId>(hourly.length >= 2 ? "1h" : "1d");
   const [type, setType] = useState<"line" | "candles">("line");
-  const candles = view === "day" ? daily : hourly;
+  const [fetched, setFetched] = useState<Partial<Record<TimeframeId, Fetched>>>({});
+  const tf = timeframe(tfId)!;
+  const fourHour = useMemo(() => aggregateCandles(hourly, 14_400), [hourly]);
+
+  // 5m / 15m: fetch once per time frame, when first picked.
+  const minuteUrl = useMemo(() => {
+    if (tf.from !== "minute" || !poolAddress || !token) return null;
+    const before = minuteWindowEnd(markers, tf);
+    const q = new URLSearchParams({ pool: poolAddress, token, tf: tf.id });
+    if (before !== null) q.set("before", String(before));
+    return `/api/candles?${q}`;
+  }, [tf, poolAddress, token, markers]);
+
+  useEffect(() => {
+    if (!minuteUrl || fetched[tfId]) return;
+    const id = tfId;
+    setFetched((f) => ({ ...f, [id]: { status: "loading" } }));
+    fetch(minuteUrl)
+      .then(async (r) => {
+        const body = (await r.json().catch(() => null)) as { candles?: Candle[]; error?: string } | null;
+        if (!r.ok || !body?.candles) throw new Error(body?.error ?? `Request failed (${r.status})`);
+        setFetched((f) => ({ ...f, [id]: { status: "ok", candles: body.candles! } }));
+      })
+      .catch((err: Error) => setFetched((f) => ({ ...f, [id]: { status: "error", message: err.message } })));
+  }, [minuteUrl, tfId, fetched]);
+
+  const current = fetched[tfId];
+  const candles: Candle[] =
+    tf.id === "1d"
+      ? daily
+      : tf.id === "1h"
+        ? hourly
+        : tf.id === "4h"
+          ? fourHour
+          : current?.status === "ok"
+            ? current.candles
+            : EMPTY;
+  const minuteWindow = tf.from === "minute" ? minuteWindowEnd(markers, tf) : null;
+  const caption =
+    tf.from === "daily"
+      ? "Full life"
+      : tf.from === "hourly"
+        ? "About 41 days up to 2 days after the worst fall"
+        : `About ${tf.step === 300 ? "3½" : "10"} days ${minuteWindow === null ? "up to now" : "around the time of death"}`;
+  const overlay =
+    tf.from !== "minute" || candles.length > 0
+      ? null
+      : !current || current.status === "loading"
+        ? "Loading candles…"
+        : current.status === "error"
+          ? current.message
+          : `No ${tf.label} candles from CoinGecko for this period.`;
 
   useEffect(() => {
     const el = ref.current;
@@ -62,7 +125,7 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
       crosshair: { mode: CrosshairMode.Magnet },
       // Logarithmic: meme coins move 100×; a linear axis flattens everything after the peak.
       rightPriceScale: { mode: PriceScaleMode.Logarithmic, borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.08 } },
-      timeScale: { borderVisible: false, timeVisible: view === "hour" },
+      timeScale: { borderVisible: false, timeVisible: tf.step < 86_400 },
       // Let the page scroll normally; drag still pans the chart.
       handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true },
@@ -118,7 +181,7 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
     };
 
     // Snap each marker to the candle that contains it; skip markers outside this view.
-    const step = view === "day" ? 86_400 : 3_600;
+    const step = tf.step;
     const first = candles[0].time;
     const lastEnd = candles[candles.length - 1].time + step;
     const snapped: SeriesMarkerBar<Time>[] = [];
@@ -133,24 +196,34 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
 
     chart.timeScale().fitContent();
     return () => chart.remove();
-  }, [candles, markers, view, peakPrice, type]);
+  }, [candles, markers, tf, peakPrice, type]);
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex gap-2">
-          {(["hour", "day"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              disabled={v === "hour" && hourly.length === 0}
-              aria-pressed={view === v}
-              className={`${buttonClass(view === v ? "primary" : "secondary", "sm")} disabled:pointer-events-none disabled:opacity-40`}
-            >
-              {v === "day" ? "Full life (daily)" : "The crash (hourly)"}
-            </button>
-          ))}
+          <div className="inline-flex overflow-hidden rounded-md border border-border text-xs" role="group" aria-label="Time frame">
+            {TIMEFRAMES.map((t) => {
+              const off =
+                (t.from === "hourly" && hourly.length === 0) ||
+                (t.from === "daily" && daily.length === 0) ||
+                (t.from === "minute" && (!poolAddress || !token));
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTfId(t.id)}
+                  disabled={off}
+                  aria-pressed={tfId === t.id}
+                  className={`h-9 px-3 font-semibold disabled:pointer-events-none disabled:opacity-40 ${
+                    tfId === t.id ? "bg-brand text-white" : "bg-surface text-muted hover:text-fg"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
           <div className="inline-flex overflow-hidden rounded-md border border-border text-xs" role="group" aria-label="Chart type">
             {(["line", "candles"] as const).map((t) => (
               <button
@@ -178,7 +251,13 @@ export function PriceChart({ daily, hourly, markers, peakPrice }: Props) {
           <span>Log scale</span>
         </div>
       </div>
-      <div ref={ref} className="h-72 w-full sm:h-96" />
+      <p className="text-xs text-muted">{caption}</p>
+      <div className="relative">
+        <div ref={ref} className="h-72 w-full sm:h-96" />
+        {overlay && (
+          <p className="absolute inset-0 flex items-center justify-center text-sm text-muted">{overlay}</p>
+        )}
+      </div>
     </div>
   );
 }

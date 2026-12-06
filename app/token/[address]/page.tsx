@@ -77,7 +77,14 @@ export default async function TokenPage({ params }: Props) {
   const overview = (
     <div className="space-y-5">
       {report.daily.length > 0 ? (
-        <PriceChart daily={report.daily} hourly={report.hourly} markers={verdict.markers} peakPrice={s?.peakPrice} />
+        <PriceChart
+          daily={report.daily}
+          hourly={report.hourly}
+          markers={verdict.markers}
+          peakPrice={s?.peakPrice}
+          poolAddress={report.poolAddress}
+          token={address}
+        />
       ) : (
         <p className="rounded-xl bg-surface-2 p-6 text-sm text-muted">No price history to chart.</p>
       )}
